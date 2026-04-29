@@ -1,0 +1,1371 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>贏家甄選不動產管理系統</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+<script src="https://unpkg.com/dexie/dist/dexie.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/fuse.js/dist/fuse.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{font-family:'Noto Sans TC',sans-serif}
+[v-cloak]{display:none}
+.input-field{width:100%;border:1px solid #e5e7eb;border-radius:.5rem;padding:.45rem .75rem;font-size:.875rem;outline:none;transition:border-color .15s,box-shadow .15s;background:#fff}
+.input-field:focus{border-color:#818cf8;box-shadow:0 0 0 3px rgba(129,140,248,.2)}
+.form-label{display:block;font-size:.875rem;font-weight:500;color:#374151;margin-bottom:.25rem}
+.tab-btn{padding:.6rem 1.25rem;font-size:.875rem;font-weight:500;border-bottom:2px solid transparent;color:#6b7280;transition:all .15s;cursor:pointer}
+.tab-btn.active{border-color:#4f46e5;color:#4f46e5}
+.line-clamp-2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+canvas{max-height:300px}
+</style>
+</head>
+<body class="bg-gray-50">
+<div id="app" v-cloak>
+
+<!-- ══════════════════ LOGIN SCREEN ══════════════════ -->
+<div v-if="!isLoggedIn" class="min-h-screen bg-gradient-to-br from-indigo-900 to-indigo-700 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl shadow-2xl p-10 w-full max-w-sm">
+    <div class="text-center mb-8">
+      <div class="text-5xl mb-3">🏘️</div>
+      <h1 class="text-2xl font-bold text-gray-800">贏家甄選不動產管理系統</h1>
+      <p class="text-gray-400 text-sm mt-1">請登入以繼續使用</p>
+    </div>
+    <div class="space-y-4">
+      <div>
+        <label class="form-label">帳號</label>
+        <input v-model="loginForm.username" @keyup.enter="doLogin" class="input-field" placeholder="帳號" autocomplete="username">
+      </div>
+      <div>
+        <label class="form-label">密碼</label>
+        <input v-model="loginForm.password" @keyup.enter="doLogin" type="password" class="input-field" placeholder="密碼" autocomplete="current-password">
+      </div>
+      <p v-if="loginError" class="text-red-500 text-sm text-center">{{loginError}}</p>
+      <button @click="doLogin" class="w-full bg-indigo-600 text-white py-2.5 rounded-lg font-medium hover:bg-indigo-700 transition-colors">登入</button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════ MAIN APP ══════════════════ -->
+<div v-else class="flex h-screen overflow-hidden">
+
+<!-- ══════════════════ SIDEBAR ══════════════════ -->
+<aside class="w-60 bg-indigo-900 text-white flex flex-col flex-shrink-0 overflow-y-auto">
+  <div class="px-6 py-5 border-b border-indigo-700">
+    <h1 class="text-lg font-bold">包租代管</h1>
+    <p class="text-indigo-300 text-xs mt-0.5">管理系統</p>
+  </div>
+  <nav class="flex-1 py-3">
+    <button v-for="n in navItems" :key="n.id" @click="page=n.id"
+      :class="['flex items-center gap-3 w-full px-6 py-2.5 text-sm transition-colors',page===n.id?'bg-indigo-700 text-white font-medium':'text-indigo-200 hover:bg-indigo-800 hover:text-white']">
+      <span>{{n.icon}}</span><span>{{n.label}}</span>
+    </button>
+  </nav>
+  <div class="px-4 py-4 border-t border-indigo-700 space-y-1">
+    <button @click="exportExcel" class="w-full flex items-center gap-2 px-3 py-2 text-xs text-indigo-200 hover:text-white hover:bg-indigo-800 rounded-lg text-left">📊 匯出 Excel 統計報表</button>
+    <button @click="exportJSON" class="w-full flex items-center gap-2 px-3 py-2 text-xs text-indigo-200 hover:text-white hover:bg-indigo-800 rounded-lg text-left">⬇️ 匯出備份 (.json)</button>
+    <label class="w-full flex items-center gap-2 px-3 py-2 text-xs text-indigo-200 hover:text-white hover:bg-indigo-800 rounded-lg cursor-pointer">
+      ⬆️ 匯入備份<input type="file" accept=".json" class="hidden" @change="importJSON">
+    </label>
+    <p class="text-indigo-400 text-xs px-3 pt-1">資料存於本機瀏覽器</p>
+    <div class="border-t border-indigo-700 mt-2 pt-2 space-y-1">
+      <div class="px-3 py-1.5 flex items-center gap-2">
+        <div class="w-7 h-7 rounded-full bg-indigo-600 flex items-center justify-center text-xs font-bold flex-shrink-0">{{currentUser[0]?.toUpperCase()||'?'}}</div>
+        <span class="text-xs text-indigo-200 truncate">{{currentUser}}</span>
+      </div>
+      <button @click="openAccMgr" class="w-full flex items-center gap-2 px-3 py-2 text-xs text-indigo-200 hover:text-white hover:bg-indigo-800 rounded-lg text-left">⚙️ 帳號管理</button>
+      <button @click="doLogout" class="w-full flex items-center gap-2 px-3 py-2 text-xs text-red-300 hover:text-white hover:bg-red-700 rounded-lg text-left">🚪 登出</button>
+    </div>
+  </div>
+</aside>
+
+<!-- ══════════════════ MAIN ══════════════════ -->
+<main class="flex-1 overflow-y-auto">
+<div class="p-6 max-w-7xl mx-auto">
+
+<!-- ═══ 儀表板 ═══ -->
+<div v-show="page==='dashboard'">
+  <h2 class="text-xl font-bold text-gray-800 mb-5">儀表板</h2>
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div @click="page='properties'" class="bg-white rounded-xl p-5 shadow-sm border cursor-pointer hover:shadow-md">
+      <p class="text-sm text-gray-500 mb-1">物件數量</p><p class="text-3xl font-bold text-indigo-600">{{properties.length}}</p>
+    </div>
+    <div @click="page='contracts'" class="bg-white rounded-xl p-5 shadow-sm border cursor-pointer hover:shadow-md">
+      <p class="text-sm text-gray-500 mb-1">生效合約</p><p class="text-3xl font-bold text-green-600">{{activeContracts.length}}</p>
+    </div>
+    <div @click="page='financial';fTab='rent'" class="bg-white rounded-xl p-5 shadow-sm border cursor-pointer hover:shadow-md">
+      <p class="text-sm text-gray-500 mb-1">待收款</p><p class="text-3xl font-bold text-amber-600">{{unpaidRent.length}}</p>
+      <p class="text-xs text-gray-400 mt-1">筆未繳</p>
+    </div>
+    <div @click="page='maintenance'" class="bg-white rounded-xl p-5 shadow-sm border cursor-pointer hover:shadow-md">
+      <p class="text-sm text-gray-500 mb-1">待處理修繕</p><p class="text-3xl font-bold text-red-500">{{pendingMaint.length}}</p>
+    </div>
+  </div>
+  <div v-if="expiringContracts.length" class="bg-amber-50 border border-amber-200 rounded-xl p-5 mb-4">
+    <h3 class="font-semibold text-amber-800 mb-3">⚠️ 即將到期合約（30天內）</h3>
+    <div v-for="c in expiringContracts" :key="c.id" class="flex justify-between text-sm mb-1">
+      <span>{{c.propertyName}} — {{c.tenantName}}</span>
+      <span class="text-amber-700 font-medium">{{daysUntil(c.endDate)}} 天後到期</span>
+    </div>
+  </div>
+  <!-- 租金走勢圖 -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+    <div class="bg-white rounded-xl p-5 shadow-sm border">
+      <h3 class="font-semibold text-gray-700 mb-3">📈 每月租金收入走勢</h3>
+      <canvas ref="rentChart" height="200"></canvas>
+    </div>
+    <div class="bg-white rounded-xl p-5 shadow-sm border">
+      <h3 class="font-semibold text-gray-700 mb-3">📉 每月修繕費用走勢</h3>
+      <canvas ref="maintChart" height="200"></canvas>
+    </div>
+  </div>
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <div class="bg-white rounded-xl p-5 shadow-sm border">
+      <h3 class="font-semibold text-gray-700 mb-3">📋 待收款項</h3>
+      <p v-if="!unpaidRent.length" class="text-gray-400 text-sm">目前無待收款項</p>
+      <div v-for="r in unpaidRent.slice(0,6)" :key="r.id" class="flex justify-between text-sm mb-2">
+        <span class="text-gray-700">{{r.propertyName}} — {{r.tenantName}}</span>
+        <span class="text-gray-500">{{r.year}}/{{r.month}} ${{fmtNum(r.amount)}}</span>
+      </div>
+    </div>
+    <div class="bg-white rounded-xl p-5 shadow-sm border">
+      <h3 class="font-semibold text-gray-700 mb-3">🏠 物件出租狀況</h3>
+      <div v-for="p in properties" :key="p.id" class="flex justify-between text-sm mb-2">
+        <span class="text-gray-700">{{p.name}}</span>
+        <span :class="contracts.find(c=>c.propertyId===p.id&&c.status==='生效中')?'text-green-600':'text-gray-400'">
+          {{contracts.find(c=>c.propertyId===p.id&&c.status==='生效中')?'租客: '+contracts.find(c=>c.propertyId===p.id&&c.status==='生效中').tenantName:'空置中'}}
+        </span>
+      </div>
+      <p v-if="!properties.length" class="text-gray-400 text-sm">尚無物件</p>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ 物件管理 ═══ -->
+<div v-show="page==='properties'">
+  <div class="flex items-center justify-between mb-5">
+    <h2 class="text-xl font-bold text-gray-800">物件管理</h2>
+    <button @click="openAdd('properties')" class="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-indigo-700">+ 新增物件</button>
+  </div>
+  <input type="text" v-model="q.properties" placeholder="搜尋物件名稱、地址、備註..." class="input-field mb-4">
+  <div class="bg-white rounded-xl shadow-sm border overflow-auto">
+    <table class="w-full text-sm whitespace-nowrap">
+      <thead class="bg-gray-50 text-gray-600">
+        <tr><th v-for="h in ['物件名稱','地址','類型','業主','汽車位','機車位','備註','操作']" :key="h" class="text-left px-4 py-3 font-medium">{{h}}</th></tr>
+      </thead>
+      <tbody class="divide-y divide-gray-50">
+        <tr v-if="!filteredProperties.length"><td colspan="8" class="text-center py-10 text-gray-400">尚無物件資料</td></tr>
+        <tr v-for="p in filteredProperties" :key="p.id" class="hover:bg-gray-50">
+          <td class="px-4 py-3 font-medium text-gray-800">{{p.name}}</td>
+          <td class="px-4 py-3 text-gray-600 max-w-xs truncate">{{p.address}}</td>
+          <td class="px-4 py-3 text-gray-600">{{p.type}}</td>
+          <td class="px-4 py-3 text-gray-600">{{p.owner}}</td>
+          <td class="px-4 py-3 text-gray-500">{{p.carParkNo||'-'}}<span v-if="p.carParkRent" class="text-xs text-gray-400 ml-1">(${{fmtNum(p.carParkRent)}})</span></td>
+          <td class="px-4 py-3 text-gray-500">{{p.bikeParkNo||'-'}}<span v-if="p.bikeParkRent" class="text-xs text-gray-400 ml-1">(${{fmtNum(p.bikeParkRent)}})</span></td>
+          <td class="px-4 py-3 text-gray-400 max-w-xs truncate">{{p.notes}}</td>
+          <td class="px-4 py-3 whitespace-nowrap">
+            <button @click="openEdit('properties',p)" class="text-indigo-600 hover:underline text-xs mr-2">編輯</button>
+            <button @click="delRecord('properties',p.id)" class="text-red-500 hover:underline text-xs">刪除</button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ═══ 房客管理 ═══ -->
+<div v-show="page==='tenants'">
+  <div class="flex items-center justify-between mb-5">
+    <h2 class="text-xl font-bold text-gray-800">房客管理</h2>
+    <button @click="openAdd('tenants')" class="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-indigo-700">+ 新增房客</button>
+  </div>
+  <input type="text" v-model="q.tenants" placeholder="搜尋姓名、電話、Email、職業、備註..." class="input-field mb-4">
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+    <div v-if="!filteredTenants.length" class="col-span-3 text-center py-16 text-gray-400">尚無房客資料</div>
+    <div v-for="t in filteredTenants" :key="t.id" class="bg-white rounded-xl shadow-sm border p-5 hover:shadow-md transition-shadow">
+      <div class="flex items-start gap-3 mb-3">
+        <div class="flex-shrink-0">
+          <img v-if="t.avatar" :src="t.avatar" class="w-12 h-12 rounded-full object-cover border border-gray-200">
+          <div v-else class="w-12 h-12 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-600 font-bold text-lg">{{t.name?t.name[0]:'?'}}</div>
+        </div>
+        <div class="flex-1 min-w-0">
+          <h3 class="font-semibold text-gray-800">{{t.name}}</h3>
+          <p class="text-xs text-gray-400">{{t.occupation||'職業未填'}}</p>
+        </div>
+        <div class="flex gap-1 flex-shrink-0">
+          <button @click="viewTenant(t)" class="text-xs text-gray-400 hover:text-indigo-600 px-1">詳情</button>
+          <button @click="openEdit('tenants',t)" class="text-xs text-indigo-600 px-1">編輯</button>
+        </div>
+      </div>
+      <div class="space-y-1 text-sm">
+        <p v-if="t.phone" class="text-gray-600">📞 {{t.phone}}</p>
+        <p v-if="t.email" class="text-gray-500 truncate">✉️ {{t.email}}</p>
+        <p v-if="t.lineId" class="text-gray-500">💬 {{t.lineId}}</p>
+      </div>
+      <p v-if="t.notes" class="mt-3 text-xs text-gray-400 bg-gray-50 rounded p-2 line-clamp-2">{{t.notes}}</p>
+      <div class="mt-3 pt-3 border-t border-gray-50 flex justify-end">
+        <button @click="delRecord('tenants',t.id)" class="text-red-400 hover:text-red-600 text-xs">刪除</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ 合約管理 ═══ -->
+<div v-show="page==='contracts'">
+  <div class="flex items-center justify-between mb-2">
+    <h2 class="text-xl font-bold text-gray-800">合約管理</h2>
+    <button @click="openAdd('contracts')" class="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-indigo-700">+ 新增合約</button>
+  </div>
+  <!-- MOI Templates -->
+  <div class="bg-indigo-50 border border-indigo-100 rounded-xl p-4 mb-4">
+    <p class="text-xs font-semibold text-indigo-700 mb-2">📋 內政部公版契約範本（房屋租賃）</p>
+    <div class="space-y-1 text-xs">
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="text-gray-500 w-48">住宅租賃定型化契約應記載及不得記載事項</span>
+        <span class="text-gray-400">發布：112.07.01 生效：112.09.01</span>
+        <a href="https://www.land.moi.gov.tw/chhtml/content/58?mcid=1085" target="_blank" class="text-indigo-600 hover:underline">PDF ↗</a>
+        <span class="text-gray-300">|</span>
+        <a href="https://www.land.moi.gov.tw/chhtml/content/58?mcid=1085" target="_blank" class="text-indigo-600 hover:underline">WORD ↗</a>
+      </div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="text-gray-500 w-48">住宅租賃契約書範本（企業或個人出租通用）</span>
+        <span class="text-gray-400">發布：112.07.01 生效：112.09.01</span>
+        <a href="https://www.land.moi.gov.tw/chhtml/content/58?mcid=1083" target="_blank" class="text-indigo-600 hover:underline">PDF ↗</a>
+        <span class="text-gray-300">|</span>
+        <a href="https://www.land.moi.gov.tw/chhtml/content/58?mcid=1083" target="_blank" class="text-indigo-600 hover:underline">WORD ↗</a>
+      </div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="text-gray-500 w-48">住宅轉租契約書範本</span>
+        <span class="text-gray-400">發布：112.07.01 生效：112.09.01</span>
+        <a href="https://www.land.moi.gov.tw/chhtml/content/58?mcid=1084" target="_blank" class="text-indigo-600 hover:underline">PDF ↗</a>
+        <span class="text-gray-300">|</span>
+        <a href="https://www.land.moi.gov.tw/chhtml/content/58?mcid=1084" target="_blank" class="text-indigo-600 hover:underline">WORD ↗</a>
+      </div>
+    </div>
+  </div>
+  <!-- 租金走勢圖 -->
+  <div class="bg-white rounded-xl p-5 shadow-sm border mb-4">
+    <div class="flex items-center justify-between mb-3">
+      <h3 class="font-semibold text-gray-700">📈 各物件租金走勢圖</h3>
+      <select v-model="contractChartProp" class="text-xs border border-gray-200 rounded px-2 py-1">
+        <option value="">全部物件</option>
+        <option v-for="p in properties" :key="p.id" :value="p.id">{{p.name}}</option>
+      </select>
+    </div>
+    <canvas ref="contractTrendChart" height="160"></canvas>
+  </div>
+  <input type="text" v-model="q.contracts" placeholder="搜尋物件、房客、狀態、備註..." class="input-field mb-4">
+  <div class="bg-white rounded-xl shadow-sm border overflow-auto">
+    <table class="w-full text-sm whitespace-nowrap">
+      <thead class="bg-gray-50 text-gray-600">
+        <tr><th v-for="h in ['物件','房客','起始日','結束日','月租金','管理費','停車費','押金','狀態','操作']" :key="h" class="text-left px-4 py-3 font-medium">{{h}}</th></tr>
+      </thead>
+      <tbody class="divide-y divide-gray-50">
+        <tr v-if="!filteredContracts.length"><td colspan="10" class="text-center py-10 text-gray-400">尚無合約資料</td></tr>
+        <tr v-for="c in filteredContracts" :key="c.id" class="hover:bg-gray-50">
+          <td class="px-4 py-3 font-medium">{{c.propertyName}}</td>
+          <td class="px-4 py-3">{{c.tenantName}}</td>
+          <td class="px-4 py-3 text-gray-500">{{c.startDate}}</td>
+          <td class="px-4 py-3 text-gray-500">{{c.endDate}}</td>
+          <td class="px-4 py-3">{{c.rentAmount?'$'+fmtNum(c.rentAmount):'-'}}</td>
+          <td class="px-4 py-3">{{c.managementFee?'$'+fmtNum(c.managementFee):'-'}}</td>
+          <td class="px-4 py-3">{{totalParkRent(c)?'$'+fmtNum(totalParkRent(c)):'-'}}</td>
+          <td class="px-4 py-3">{{c.depositAmount?'$'+fmtNum(c.depositAmount):'-'}}</td>
+          <td class="px-4 py-3"><span :class="cStatusCls(c.status)" class="px-2.5 py-0.5 rounded-full text-xs font-medium">{{c.status}}</span></td>
+          <td class="px-4 py-3 whitespace-nowrap">
+            <button @click="openEdit('contracts',c)" class="text-indigo-600 hover:underline text-xs mr-2">編輯</button>
+            <button @click="delRecord('contracts',c.id)" class="text-red-500 hover:underline text-xs">刪除</button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ═══ 財務管理 ═══ -->
+<div v-show="page==='financial'">
+  <h2 class="text-xl font-bold text-gray-800 mb-4">財務管理</h2>
+  <div class="flex gap-1 mb-5 border-b border-gray-200">
+    <button v-for="t in [{id:'deposit',l:'押金'},{id:'rent',l:'租金'},{id:'mgmt',l:'管理費'},{id:'roi',l:'投資報酬分析'}]"
+      :key="t.id" @click="fTab=t.id" :class="['tab-btn',fTab===t.id?'active':'']">{{t.l}}</button>
+  </div>
+
+  <!-- 押金 -->
+  <div v-show="fTab==='deposit'">
+    <div class="flex items-center justify-between mb-4">
+      <input type="text" v-model="q.deposits" placeholder="搜尋物件、房客..." class="input-field" style="max-width:320px">
+      <button @click="openAdd('deposits')" class="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-indigo-700">+ 新增押金</button>
+    </div>
+    <div class="bg-white rounded-xl shadow-sm border overflow-auto">
+      <table class="w-full text-sm whitespace-nowrap">
+        <thead class="bg-gray-50 text-gray-600"><tr><th v-for="h in ['物件','房客','金額','收取日','返還日','狀態','備註','操作']" :key="h" class="text-left px-4 py-3 font-medium">{{h}}</th></tr></thead>
+        <tbody class="divide-y divide-gray-50">
+          <tr v-if="!filteredDeposits.length"><td colspan="8" class="text-center py-8 text-gray-400">尚無押金資料</td></tr>
+          <tr v-for="d in filteredDeposits" :key="d.id" class="hover:bg-gray-50">
+            <td class="px-4 py-3 font-medium">{{d.propertyName}}</td><td class="px-4 py-3">{{d.tenantName}}</td>
+            <td class="px-4 py-3">{{d.amount?'$'+fmtNum(d.amount):'-'}}</td>
+            <td class="px-4 py-3 text-gray-500">{{d.receivedDate}}</td><td class="px-4 py-3 text-gray-500">{{d.returnedDate||'-'}}</td>
+            <td class="px-4 py-3"><span :class="dStatusCls(d.status)" class="px-2.5 py-0.5 rounded-full text-xs font-medium">{{d.status}}</span></td>
+            <td class="px-4 py-3 text-gray-400 max-w-xs truncate">{{d.notes}}</td>
+            <td class="px-4 py-3 whitespace-nowrap">
+              <button @click="openEdit('deposits',d)" class="text-indigo-600 hover:underline text-xs mr-2">編輯</button>
+              <button @click="delRecord('deposits',d.id)" class="text-red-500 hover:underline text-xs">刪除</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 租金 -->
+  <div v-show="fTab==='rent'">
+    <div class="flex items-center gap-3 mb-4 flex-wrap">
+      <input type="text" v-model="q.rent" placeholder="搜尋物件、房客、月份..." class="input-field" style="max-width:280px">
+      <button @click="autoGenerate('rent_records')" class="bg-green-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-green-700">⚡ 根據合約自動產生本月應收</button>
+      <button @click="openAdd('rent_records')" class="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-indigo-700">+ 手動新增</button>
+    </div>
+    <div class="bg-white rounded-xl shadow-sm border overflow-auto">
+      <table class="w-full text-sm whitespace-nowrap">
+        <thead class="bg-gray-50 text-gray-600"><tr><th v-for="h in ['物件','房客','年月','應繳','截止日','繳費日','實繳','方式','狀態','操作']" :key="h" class="text-left px-4 py-3 font-medium">{{h}}</th></tr></thead>
+        <tbody class="divide-y divide-gray-50">
+          <tr v-if="!filteredRent.length"><td colspan="10" class="text-center py-8 text-gray-400">尚無租金資料</td></tr>
+          <tr v-for="r in filteredRent" :key="r.id" class="hover:bg-gray-50">
+            <td class="px-4 py-3 font-medium">{{r.propertyName}}</td><td class="px-4 py-3">{{r.tenantName}}</td>
+            <td class="px-4 py-3 text-gray-500">{{r.year}}/{{r.month}}</td>
+            <td class="px-4 py-3">{{r.amount?'$'+fmtNum(r.amount):'-'}}</td>
+            <td class="px-4 py-3 text-gray-500">{{r.dueDate||'-'}}</td>
+            <td class="px-4 py-3 text-gray-500">{{r.paidDate||'-'}}</td>
+            <td class="px-4 py-3">{{r.paidAmount?'$'+fmtNum(r.paidAmount):'-'}}</td>
+            <td class="px-4 py-3 text-gray-500">{{r.paymentMethod||'-'}}</td>
+            <td class="px-4 py-3"><span :class="pStatusCls(r.status)" class="px-2.5 py-0.5 rounded-full text-xs font-medium">{{r.status}}</span></td>
+            <td class="px-4 py-3 whitespace-nowrap">
+              <button @click="markPaid(r,'rent_records')" v-if="r.status!=='已繳'" class="text-green-600 hover:underline text-xs mr-2">確認收款</button>
+              <button @click="openEdit('rent_records',r)" class="text-indigo-600 hover:underline text-xs mr-2">編輯</button>
+              <button @click="delRecord('rent_records',r.id)" class="text-red-500 hover:underline text-xs">刪除</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- 管理費 -->
+  <div v-show="fTab==='mgmt'">
+    <div class="flex items-center gap-3 mb-4 flex-wrap">
+      <input type="text" v-model="q.mgmt" placeholder="搜尋物件、房客、月份..." class="input-field" style="max-width:280px">
+      <button @click="autoGenerate('mgmt_fee_records')" class="bg-green-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-green-700">⚡ 根據合約自動產生本月應收</button>
+      <button @click="openAdd('mgmt_fee_records')" class="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-indigo-700">+ 手動新增</button>
+    </div>
+    <div class="bg-white rounded-xl shadow-sm border overflow-auto">
+      <table class="w-full text-sm whitespace-nowrap">
+        <thead class="bg-gray-50 text-gray-600"><tr><th v-for="h in ['物件','房客','年月','應繳','截止日','繳費日','實繳','方式','狀態','操作']" :key="h" class="text-left px-4 py-3 font-medium">{{h}}</th></tr></thead>
+        <tbody class="divide-y divide-gray-50">
+          <tr v-if="!filteredMgmt.length"><td colspan="10" class="text-center py-8 text-gray-400">尚無管理費資料</td></tr>
+          <tr v-for="r in filteredMgmt" :key="r.id" class="hover:bg-gray-50">
+            <td class="px-4 py-3 font-medium">{{r.propertyName}}</td><td class="px-4 py-3">{{r.tenantName}}</td>
+            <td class="px-4 py-3 text-gray-500">{{r.year}}/{{r.month}}</td>
+            <td class="px-4 py-3">{{r.amount?'$'+fmtNum(r.amount):'-'}}</td>
+            <td class="px-4 py-3 text-gray-500">{{r.dueDate||'-'}}</td>
+            <td class="px-4 py-3 text-gray-500">{{r.paidDate||'-'}}</td>
+            <td class="px-4 py-3">{{r.paidAmount?'$'+fmtNum(r.paidAmount):'-'}}</td>
+            <td class="px-4 py-3 text-gray-500">{{r.paymentMethod||'-'}}</td>
+            <td class="px-4 py-3"><span :class="pStatusCls(r.status)" class="px-2.5 py-0.5 rounded-full text-xs font-medium">{{r.status}}</span></td>
+            <td class="px-4 py-3 whitespace-nowrap">
+              <button @click="markPaid(r,'mgmt_fee_records')" v-if="r.status!=='已繳'" class="text-green-600 hover:underline text-xs mr-2">確認收款</button>
+              <button @click="openEdit('mgmt_fee_records',r)" class="text-indigo-600 hover:underline text-xs mr-2">編輯</button>
+              <button @click="delRecord('mgmt_fee_records',r.id)" class="text-red-500 hover:underline text-xs">刪除</button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ROI 分析 -->
+  <div v-show="fTab==='roi'">
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+      <div class="bg-white rounded-xl p-5 shadow-sm border">
+        <h3 class="font-semibold text-gray-700 mb-4">固定成本設定（年繳）</h3>
+        <div class="space-y-3">
+          <div v-for="p in properties" :key="p.id">
+            <p class="text-sm font-medium text-gray-700 mb-2">{{p.name}}</p>
+            <div class="grid grid-cols-2 gap-2 pl-3">
+              <div>
+                <label class="form-label text-xs">房屋稅 (元/年)</label>
+                <input type="number" class="input-field" :value="roi[p.id]&&roi[p.id].houseTax" @input="setRoi(p.id,'houseTax',$event.target.value)">
+              </div>
+              <div>
+                <label class="form-label text-xs">地價稅 (元/年)</label>
+                <input type="number" class="input-field" :value="roi[p.id]&&roi[p.id].landTax" @input="setRoi(p.id,'landTax',$event.target.value)">
+              </div>
+              <div>
+                <label class="form-label text-xs">月貸款利息 (元)</label>
+                <input type="number" class="input-field" :value="roi[p.id]&&roi[p.id].loanInterest" @input="setRoi(p.id,'loanInterest',$event.target.value)">
+              </div>
+              <div>
+                <label class="form-label text-xs">購入成本 (元)</label>
+                <input type="number" class="input-field" :value="roi[p.id]&&roi[p.id].purchaseCost" @input="setRoi(p.id,'purchaseCost',$event.target.value)">
+              </div>
+            </div>
+          </div>
+          <p v-if="!properties.length" class="text-gray-400 text-sm">請先新增物件</p>
+          <button @click="saveRoi" class="mt-2 px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-700">儲存設定</button>
+        </div>
+      </div>
+      <div class="space-y-3">
+        <div v-for="p in properties" :key="p.id" class="bg-white rounded-xl p-5 shadow-sm border">
+          <h4 class="font-semibold text-gray-700 mb-3">{{p.name}} — 報酬分析</h4>
+          <div v-if="roiResult(p)" class="space-y-2 text-sm">
+            <div class="flex justify-between"><span class="text-gray-500">年租金收入</span><span class="font-medium text-green-600">${{fmtNum(roiResult(p).rentIncome)}}</span></div>
+            <div class="flex justify-between"><span class="text-gray-500">年管理費收入</span><span class="font-medium text-green-600">${{fmtNum(roiResult(p).mgmtIncome)}}</span></div>
+            <div class="flex justify-between"><span class="text-gray-500">房屋稅+地價稅</span><span class="text-red-500">-${{fmtNum(roiResult(p).fixedCost)}}</span></div>
+            <div class="flex justify-between"><span class="text-gray-500">年貸款利息</span><span class="text-red-500">-${{fmtNum(roiResult(p).loanCost)}}</span></div>
+            <div class="flex justify-between"><span class="text-gray-500">年修繕費用</span><span class="text-red-500">-${{fmtNum(roiResult(p).maintCost)}}</span></div>
+            <div class="border-t pt-2 flex justify-between font-semibold"><span>年淨收益</span><span :class="roiResult(p).netIncome>=0?'text-green-600':'text-red-600'">${{fmtNum(roiResult(p).netIncome)}}</span></div>
+            <div class="flex justify-between font-semibold"><span>投資報酬率 (ROI)</span>
+              <span :class="roiResult(p).roi>=0?'text-green-600':'text-red-600'">{{roiResult(p).roi.toFixed(2)}}%</span>
+            </div>
+          </div>
+          <p v-else class="text-gray-400 text-sm">請填寫左側成本設定</p>
+        </div>
+      </div>
+    </div>
+    <div class="bg-white rounded-xl p-5 shadow-sm border">
+      <h3 class="font-semibold text-gray-700 mb-3">📊 各物件年度投資報酬率比較</h3>
+      <canvas ref="roiChart" height="120"></canvas>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ 修繕管理 ═══ -->
+<div v-show="page==='maintenance'">
+  <div class="flex items-center justify-between mb-4">
+    <h2 class="text-xl font-bold text-gray-800">修繕管理</h2>
+    <div class="flex gap-2">
+      <button @click="showCatMgr=!showCatMgr" class="border border-gray-200 text-gray-600 px-4 py-2 rounded-lg text-sm hover:bg-gray-50">⚙️ 管理分類</button>
+      <button @click="openAdd('maintenance')" class="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-indigo-700">+ 新增修繕</button>
+    </div>
+  </div>
+
+  <!-- 分類管理 -->
+  <div v-if="showCatMgr" class="bg-white rounded-xl p-4 shadow-sm border mb-4">
+    <p class="font-medium text-gray-700 mb-3 text-sm">修繕分類管理</p>
+    <div class="flex flex-wrap gap-2 mb-3">
+      <span v-for="(c,i) in maintCategories" :key="c"
+        class="flex items-center gap-1 bg-indigo-50 text-indigo-700 px-3 py-1 rounded-full text-xs">
+        {{c}}
+        <button v-if="!defaultCategories.includes(c)" @click="removeCategory(i)" class="text-indigo-400 hover:text-red-500 font-bold ml-1">×</button>
+      </span>
+    </div>
+    <div class="flex gap-2">
+      <input v-model="newCategory" @keyup.enter="addCategory" class="input-field" style="max-width:200px" placeholder="新增分類名稱">
+      <button @click="addCategory" class="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm">新增</button>
+    </div>
+  </div>
+
+  <!-- 修繕 Dashboard -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+    <div class="bg-white rounded-xl p-5 shadow-sm border">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="font-semibold text-gray-700">🗂️ 修繕項目占比</h3>
+        <div class="flex gap-2">
+          <select v-model="maintFilter.prop" class="text-xs border border-gray-200 rounded px-2 py-1">
+            <option value="">全部物件</option>
+            <option v-for="p in properties" :key="p.id" :value="p.name">{{p.name}}</option>
+          </select>
+          <select v-model="maintFilter.year" class="text-xs border border-gray-200 rounded px-2 py-1">
+            <option value="">所有年份</option>
+            <option v-for="y in maintYears" :key="y" :value="y">{{y}}年</option>
+          </select>
+        </div>
+      </div>
+      <canvas ref="maintPieChart" height="220"></canvas>
+    </div>
+    <div class="bg-white rounded-xl p-5 shadow-sm border">
+      <div class="flex items-center justify-between mb-3">
+        <h3 class="font-semibold text-gray-700">💰 各分類費用統計</h3>
+      </div>
+      <div class="space-y-2">
+        <div v-for="(v,k) in maintByCat" :key="k" class="flex items-center gap-2">
+          <span class="text-xs text-gray-500 w-20 truncate">{{k}}</span>
+          <div class="flex-1 bg-gray-100 rounded-full h-2">
+            <div class="bg-indigo-500 h-2 rounded-full" :style="{width: (v/maintMaxCat*100)+'%'}"></div>
+          </div>
+          <span class="text-xs text-gray-700 w-20 text-right">${{fmtNum(v)}}</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <input type="text" v-model="q.maintenance" placeholder="搜尋物件、類別、說明、承包商..." class="input-field mb-4">
+  <div class="bg-white rounded-xl shadow-sm border overflow-auto">
+    <table class="w-full text-sm whitespace-nowrap">
+      <thead class="bg-gray-50 text-gray-600"><tr><th v-for="h in ['物件','日期','類別','說明','金額','承包商','狀態','相簿','操作']" :key="h" class="text-left px-4 py-3 font-medium">{{h}}</th></tr></thead>
+      <tbody class="divide-y divide-gray-50">
+        <tr v-if="!filteredMaint.length"><td colspan="9" class="text-center py-10 text-gray-400">尚無修繕資料</td></tr>
+        <tr v-for="m in filteredMaint" :key="m.id" class="hover:bg-gray-50">
+          <td class="px-4 py-3 font-medium">{{m.propertyName}}</td>
+          <td class="px-4 py-3 text-gray-500">{{m.date}}</td>
+          <td class="px-4 py-3"><span class="bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded text-xs">{{m.category}}</span></td>
+          <td class="px-4 py-3 text-gray-600 max-w-xs truncate">{{m.description}}</td>
+          <td class="px-4 py-3">{{m.amount?'$'+fmtNum(m.amount):'-'}}</td>
+          <td class="px-4 py-3 text-gray-500">{{m.contractor||'-'}}</td>
+          <td class="px-4 py-3"><span :class="mStatusCls(m.status)" class="px-2.5 py-0.5 rounded-full text-xs font-medium">{{m.status}}</span></td>
+          <td class="px-4 py-3">
+            <button @click="openAlbum(m)" class="text-indigo-600 hover:underline text-xs">📷 {{albumCounts[m.id]?albumCounts[m.id]+'張':'新增'}}</button>
+          </td>
+          <td class="px-4 py-3 whitespace-nowrap">
+            <button @click="openEdit('maintenance',m)" class="text-indigo-600 hover:underline text-xs mr-2">編輯</button>
+            <button @click="delRecord('maintenance',m.id)" class="text-red-500 hover:underline text-xs">刪除</button>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+</div><!-- /max-w -->
+</main>
+
+<!-- ══════════════════ MODAL: 新增/編輯 ══════════════════ -->
+<div v-if="modal==='form'" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+  <div class="absolute inset-0 bg-black/50" @click="modal=null"></div>
+  <div class="relative bg-white rounded-xl shadow-2xl w-full max-w-2xl max-h-[92vh] flex flex-col">
+    <div class="flex items-center justify-between px-6 py-4 border-b">
+      <h2 class="text-lg font-semibold text-gray-800">{{formTitle}}</h2>
+      <button @click="modal=null" class="text-gray-400 hover:text-gray-600 text-2xl leading-none">×</button>
+    </div>
+    <div class="overflow-y-auto flex-1 px-6 py-4">
+
+      <!-- 物件表單 -->
+      <div v-if="fs==='properties'" class="grid grid-cols-2 gap-4">
+        <div class="col-span-2"><label class="form-label">物件名稱 *</label><input class="input-field" v-model="fd.name" placeholder="例: A棟101室"></div>
+        <div class="col-span-2"><label class="form-label">地址</label><input class="input-field" v-model="fd.address"></div>
+        <div><label class="form-label">類型</label>
+          <select class="input-field" v-model="fd.type"><option v-for="o in ['住宅','套房','雅房','整層','透天','商業']" :key="o">{{o}}</option></select>
+        </div>
+        <div><label class="form-label">業主角色</label>
+          <select class="input-field" v-model="fd.owner"><option v-for="o in ['房東','二房東']" :key="o">{{o}}</option></select>
+        </div>
+        <div class="col-span-2 border-t pt-3">
+          <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">停車位（無則留空）</p>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="form-label text-xs">汽車停車位號碼</label><input class="input-field" v-model="fd.carParkNo" placeholder="例: B1-25"></div>
+            <div><label class="form-label text-xs">汽車停車租金 (元/月)</label><input class="input-field" type="number" v-model="fd.carParkRent" placeholder="預設無"></div>
+            <div><label class="form-label text-xs">機車停車位號碼</label><input class="input-field" v-model="fd.bikeParkNo" placeholder="例: 機-08"></div>
+            <div><label class="form-label text-xs">機車停車租金 (元/月)</label><input class="input-field" type="number" v-model="fd.bikeParkRent" placeholder="預設無"></div>
+          </div>
+        </div>
+        <div class="col-span-2"><label class="form-label">備註</label><textarea class="input-field" rows="3" v-model="fd.notes"></textarea></div>
+      </div>
+
+      <!-- 合約表單 -->
+      <div v-if="fs==='contracts'" class="grid grid-cols-2 gap-4">
+        <div><label class="form-label">物件</label>
+          <select class="input-field" v-model="fd.propertyId" @change="onPropSel">
+            <option value="">-- 選擇物件 --</option>
+            <option v-for="p in properties" :key="p.id" :value="p.id">{{p.name}}</option>
+          </select>
+        </div>
+        <div><label class="form-label">房客</label>
+          <select class="input-field" v-model="fd.tenantId" @change="onTntSel">
+            <option value="">-- 選擇房客 --</option>
+            <option v-for="t in tenants" :key="t.id" :value="t.id">{{t.name}}</option>
+          </select>
+        </div>
+        <div><label class="form-label">合約起始日</label><input class="input-field" type="date" v-model="fd.startDate"></div>
+        <div><label class="form-label">合約結束日</label><input class="input-field" type="date" v-model="fd.endDate"></div>
+        <div><label class="form-label">月租金 (元)</label><input class="input-field" type="number" v-model="fd.rentAmount"></div>
+        <div><label class="form-label">管理費 (元/月)</label><input class="input-field" type="number" v-model="fd.managementFee"></div>
+        <div><label class="form-label">汽車停車費 (元/月)</label><input class="input-field" type="number" v-model="fd.carParkFee" placeholder="0"></div>
+        <div><label class="form-label">機車停車費 (元/月)</label><input class="input-field" type="number" v-model="fd.bikeParkFee" placeholder="0"></div>
+        <div><label class="form-label">押金 (元)</label><input class="input-field" type="number" v-model="fd.depositAmount"></div>
+        <div><label class="form-label">押金月數</label>
+          <select class="input-field" v-model="fd.depositMonths"><option v-for="m in ['1','2','3']" :key="m" :value="m">{{m}} 個月</option></select>
+        </div>
+        <div><label class="form-label">業主角色</label>
+          <select class="input-field" v-model="fd.role"><option v-for="r in ['房東','二房東']" :key="r">{{r}}</option></select>
+        </div>
+        <div class="col-span-2">
+          <label class="form-label">上傳合約文件 (PDF / 圖片)</label>
+          <div class="flex items-center gap-3 mt-1">
+            <input type="file" accept=".pdf,.jpg,.jpeg,.png" ref="cFile" class="hidden" @change="uploadContract">
+            <button type="button" @click="$refs.cFile.click()" class="px-4 py-2 border border-gray-200 rounded-lg text-sm text-gray-600 hover:bg-gray-50">
+              {{uploading?'上傳中...':'選擇檔案'}}
+            </button>
+            <button v-if="fd._fn" @click="viewContract" class="text-green-600 text-sm hover:underline">✓ {{fd._fn}} — 開啟</button>
+          </div>
+        </div>
+        <div class="col-span-2"><label class="form-label">備註</label><textarea class="input-field" rows="3" v-model="fd.notes"></textarea></div>
+      </div>
+
+      <!-- 押金表單 -->
+      <div v-if="fs==='deposits'" class="grid grid-cols-2 gap-4">
+        <div><label class="form-label">物件</label>
+          <select class="input-field" v-model="fd.propertyName"><option value="">-- 選擇 --</option><option v-for="p in properties" :key="p.id" :value="p.name">{{p.name}}</option></select>
+        </div>
+        <div><label class="form-label">房客</label>
+          <select class="input-field" v-model="fd.tenantName"><option value="">-- 選擇 --</option><option v-for="t in tenants" :key="t.id" :value="t.name">{{t.name}}</option></select>
+        </div>
+        <div><label class="form-label">押金金額</label><input class="input-field" type="number" v-model="fd.amount"></div>
+        <div><label class="form-label">收取日期</label><input class="input-field" type="date" v-model="fd.receivedDate"></div>
+        <div><label class="form-label">返還日期</label><input class="input-field" type="date" v-model="fd.returnedDate"></div>
+        <div><label class="form-label">狀態</label>
+          <select class="input-field" v-model="fd.status"><option v-for="s in ['持有中','已返還','扣押']" :key="s">{{s}}</option></select>
+        </div>
+        <div class="col-span-2"><label class="form-label">備註</label><textarea class="input-field" rows="2" v-model="fd.notes"></textarea></div>
+      </div>
+
+      <!-- 租金/管理費表單 -->
+      <div v-if="fs==='rent_records'||fs==='mgmt_fee_records'" class="grid grid-cols-2 gap-4">
+        <div><label class="form-label">物件</label>
+          <select class="input-field" v-model="fd.propertyName"><option value="">-- 選擇 --</option><option v-for="p in properties" :key="p.id" :value="p.name">{{p.name}}</option></select>
+        </div>
+        <div><label class="form-label">房客</label>
+          <select class="input-field" v-model="fd.tenantName"><option value="">-- 選擇 --</option><option v-for="t in tenants" :key="t.id" :value="t.name">{{t.name}}</option></select>
+        </div>
+        <div><label class="form-label">年份</label><input class="input-field" type="number" v-model="fd.year"></div>
+        <div><label class="form-label">月份</label>
+          <select class="input-field" v-model="fd.month"><option value="">-- 月份 --</option><option v-for="m in months" :key="m" :value="m">{{m}} 月</option></select>
+        </div>
+        <div><label class="form-label">應繳金額</label><input class="input-field" type="number" v-model="fd.amount"></div>
+        <div><label class="form-label">截止日</label><input class="input-field" type="date" v-model="fd.dueDate"></div>
+        <div><label class="form-label">繳費日</label><input class="input-field" type="date" v-model="fd.paidDate"></div>
+        <div><label class="form-label">實繳金額</label><input class="input-field" type="number" v-model="fd.paidAmount"></div>
+        <div><label class="form-label">繳費方式</label>
+          <select class="input-field" v-model="fd.paymentMethod"><option value="">-- 選擇 --</option><option v-for="m in ['現金','銀行轉帳','LINE Pay','其他']" :key="m">{{m}}</option></select>
+        </div>
+        <div><label class="form-label">狀態</label>
+          <select class="input-field" v-model="fd.status"><option v-for="s in ['未繳','已繳','逾期','部分繳納']" :key="s">{{s}}</option></select>
+        </div>
+        <div class="col-span-2"><label class="form-label">備註</label><textarea class="input-field" rows="2" v-model="fd.notes"></textarea></div>
+      </div>
+
+      <!-- 修繕表單 -->
+      <div v-if="fs==='maintenance'" class="grid grid-cols-2 gap-4">
+        <div class="col-span-2"><label class="form-label">物件</label>
+          <select class="input-field" v-model="fd.propertyId" @change="onMaintPropSel">
+            <option value="">-- 選擇物件 --</option>
+            <option v-for="p in properties" :key="p.id" :value="p.id">{{p.name}}</option>
+          </select>
+        </div>
+        <div><label class="form-label">修繕日期</label><input class="input-field" type="date" v-model="fd.date"></div>
+        <div><label class="form-label">類別</label>
+          <select class="input-field" v-model="fd.category">
+            <option v-for="c in maintCategories" :key="c">{{c}}</option>
+          </select>
+        </div>
+        <div class="col-span-2"><label class="form-label">說明 *</label><textarea class="input-field" rows="2" v-model="fd.description" placeholder="修繕項目說明"></textarea></div>
+        <div><label class="form-label">費用 (元)</label><input class="input-field" type="number" v-model="fd.amount"></div>
+        <div><label class="form-label">承包商 / 師傅</label><input class="input-field" v-model="fd.contractor"></div>
+        <div><label class="form-label">狀態</label>
+          <select class="input-field" v-model="fd.status"><option v-for="s in ['待處理','處理中','已完成','取消']" :key="s">{{s}}</option></select>
+        </div>
+        <div class="col-span-2"><label class="form-label">備註</label><textarea class="input-field" rows="2" v-model="fd.notes"></textarea></div>
+      </div>
+
+      <!-- 房客表單 -->
+      <div v-if="fs==='tenants'" class="grid grid-cols-2 gap-4">
+        <div class="col-span-2 flex items-center gap-4">
+          <div class="flex-shrink-0">
+            <img v-if="fd.avatar" :src="fd.avatar" class="w-16 h-16 rounded-full object-cover border border-gray-200">
+            <div v-else class="w-16 h-16 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-600 font-bold text-2xl">{{fd.name?fd.name[0]:'?'}}</div>
+          </div>
+          <div>
+            <label class="form-label">頭像（選填）</label>
+            <input type="file" accept="image/*" ref="avatarInput" class="hidden" @change="uploadAvatar">
+            <button type="button" @click="$refs.avatarInput.click()" class="px-3 py-1.5 border border-gray-200 rounded-lg text-sm text-gray-600 hover:bg-gray-50">選擇圖片</button>
+            <button v-if="fd.avatar" type="button" @click="fd.avatar=''" class="ml-2 text-xs text-red-400 hover:text-red-600">移除</button>
+          </div>
+        </div>
+        <div><label class="form-label">姓名 *</label><input class="input-field" v-model="fd.name" placeholder="房客全名"></div>
+        <div><label class="form-label">身份證字號</label><input class="input-field" v-model="fd.idNumber"></div>
+        <div><label class="form-label">手機號碼</label><input class="input-field" type="tel" v-model="fd.phone"></div>
+        <div><label class="form-label">Email</label><input class="input-field" type="email" v-model="fd.email"></div>
+        <div><label class="form-label">LINE ID</label><input class="input-field" v-model="fd.lineId"></div>
+        <div><label class="form-label">職業</label><input class="input-field" v-model="fd.occupation"></div>
+        <div class="col-span-2 border-t pt-3">
+          <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">緊急聯絡人</p>
+          <div class="grid grid-cols-2 gap-4">
+            <div><label class="form-label">姓名</label><input class="input-field" v-model="fd.emergencyName"></div>
+            <div><label class="form-label">電話</label><input class="input-field" type="tel" v-model="fd.emergencyPhone"></div>
+          </div>
+        </div>
+        <div class="col-span-2"><label class="form-label">家庭成員</label><input class="input-field" v-model="fd.familyMembers" placeholder="例: 夫妻2人+小孩1人"></div>
+        <div class="col-span-2"><label class="form-label">喜好 / 習慣</label><input class="input-field" v-model="fd.preferences" placeholder="例: 養貓、喜歡安靜"></div>
+        <div class="col-span-2"><label class="form-label">個人備註（朋友圈、特殊狀況等）</label><textarea class="input-field" rows="4" v-model="fd.notes" placeholder="自由填寫..."></textarea></div>
+      </div>
+
+    </div>
+    <div class="px-6 py-4 border-t flex justify-end gap-3">
+      <button @click="modal=null" class="px-4 py-2 text-sm text-gray-600">取消</button>
+      <button @click="saveForm" :disabled="saving" class="px-6 py-2 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-700 disabled:opacity-50">{{saving?'儲存中...':'儲存'}}</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: 房客詳情 -->
+<div v-if="modal==='tenantDetail'" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+  <div class="absolute inset-0 bg-black/50" @click="modal=null"></div>
+  <div v-if="detailTenant" class="relative bg-white rounded-xl shadow-2xl w-full max-w-md max-h-[92vh] flex flex-col">
+    <div class="flex items-center justify-between px-6 py-4 border-b">
+      <h2 class="text-lg font-semibold">{{detailTenant.name}} — 詳情</h2>
+      <button @click="modal=null" class="text-gray-400 hover:text-gray-600 text-2xl leading-none">×</button>
+    </div>
+    <div class="overflow-y-auto flex-1 px-6 py-4">
+      <div class="flex items-center gap-4 mb-5">
+        <img v-if="detailTenant.avatar" :src="detailTenant.avatar" class="w-16 h-16 rounded-full object-cover border">
+        <div v-else class="w-16 h-16 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-600 font-bold text-2xl">{{detailTenant.name[0]}}</div>
+        <div><p class="font-bold text-gray-800">{{detailTenant.name}}</p><p class="text-sm text-gray-500">{{detailTenant.occupation||''}}</p></div>
+      </div>
+      <div class="space-y-3">
+        <div v-if="detailTenant.idNumber||detailTenant.phone||detailTenant.email||detailTenant.lineId">
+          <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">基本資料</p>
+          <div class="bg-gray-50 rounded-lg p-3 space-y-1.5">
+            <div v-if="detailTenant.idNumber" class="flex gap-2 text-sm"><span class="text-gray-400 w-20">身份證</span><span>{{detailTenant.idNumber}}</span></div>
+            <div v-if="detailTenant.phone" class="flex gap-2 text-sm"><span class="text-gray-400 w-20">電話</span><span>{{detailTenant.phone}}</span></div>
+            <div v-if="detailTenant.email" class="flex gap-2 text-sm"><span class="text-gray-400 w-20">Email</span><span>{{detailTenant.email}}</span></div>
+            <div v-if="detailTenant.lineId" class="flex gap-2 text-sm"><span class="text-gray-400 w-20">LINE</span><span>{{detailTenant.lineId}}</span></div>
+          </div>
+        </div>
+        <div v-if="detailTenant.emergencyName||detailTenant.emergencyPhone">
+          <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">緊急聯絡人</p>
+          <div class="bg-gray-50 rounded-lg p-3 space-y-1.5">
+            <div v-if="detailTenant.emergencyName" class="flex gap-2 text-sm"><span class="text-gray-400 w-20">姓名</span><span>{{detailTenant.emergencyName}}</span></div>
+            <div v-if="detailTenant.emergencyPhone" class="flex gap-2 text-sm"><span class="text-gray-400 w-20">電話</span><span>{{detailTenant.emergencyPhone}}</span></div>
+          </div>
+        </div>
+        <div v-if="detailTenant.familyMembers||detailTenant.preferences">
+          <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">個人資訊</p>
+          <div class="bg-gray-50 rounded-lg p-3 space-y-1.5">
+            <div v-if="detailTenant.familyMembers" class="flex gap-2 text-sm"><span class="text-gray-400 w-20">家庭</span><span>{{detailTenant.familyMembers}}</span></div>
+            <div v-if="detailTenant.preferences" class="flex gap-2 text-sm"><span class="text-gray-400 w-20">喜好</span><span>{{detailTenant.preferences}}</span></div>
+          </div>
+        </div>
+        <div v-if="detailTenant.notes">
+          <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">備註</p>
+          <p class="bg-gray-50 rounded-lg p-3 text-sm text-gray-600 whitespace-pre-wrap">{{detailTenant.notes}}</p>
+        </div>
+      </div>
+    </div>
+    <div class="px-6 py-4 border-t flex justify-end gap-3">
+      <button @click="openEdit('tenants',detailTenant);modal='form'" class="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm">編輯</button>
+      <button @click="modal=null" class="px-4 py-2 text-sm text-gray-600">關閉</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: 相簿 -->
+<div v-if="modal==='album'" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+  <div class="absolute inset-0 bg-black/50" @click="closeAlbum"></div>
+  <div class="relative bg-white rounded-xl shadow-2xl w-full max-w-4xl max-h-[92vh] flex flex-col">
+    <div class="flex items-center justify-between px-6 py-4 border-b">
+      <h2 class="text-lg font-semibold">相簿 — {{albumRec&&albumRec.propertyName}} {{albumRec&&albumRec.date}}</h2>
+      <button @click="closeAlbum" class="text-gray-400 hover:text-gray-600 text-2xl leading-none">×</button>
+    </div>
+    <div class="px-6 py-3 border-b flex items-center gap-3">
+      <input type="file" ref="aInput" accept="image/*,video/*" multiple class="hidden" @change="uploadAlbum">
+      <button @click="$refs.aInput.click()" :disabled="uploading" class="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm disabled:opacity-50">{{uploading?'上傳中...':'+ 上傳圖片 / 影片'}}</button>
+      <span class="text-sm text-gray-400">{{albumFiles.length}} 個檔案</span>
+    </div>
+    <div class="overflow-y-auto flex-1 px-6 py-4">
+      <div v-if="albumLoading" class="text-center py-12 text-gray-400">載入中...</div>
+      <div v-else-if="!albumFiles.length" class="text-center py-16 text-gray-300"><p class="text-5xl mb-3">📷</p><p>尚無圖片</p></div>
+      <div v-else class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+        <div v-for="f in albumFiles" :key="f.id" class="relative group rounded-lg overflow-hidden bg-gray-100 aspect-square">
+          <button @click="openFile(f)" class="w-full h-full">
+            <img v-if="f.type.startsWith('image/')" :src="f.previewUrl" :alt="f.name" class="w-full h-full object-cover hover:opacity-90 transition-opacity">
+            <div v-else class="flex flex-col items-center justify-center h-full text-indigo-600">
+              <span class="text-5xl">{{f.type.startsWith('video/')?'▶️':'📄'}}</span>
+              <span class="text-xs mt-2 px-2 text-center line-clamp-2">{{f.name}}</span>
+            </div>
+          </button>
+          <button @click="delAlbumFile(f.id)" class="absolute top-1 right-1 bg-red-500 text-white rounded-full w-6 h-6 text-sm opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center font-bold">×</button>
+          <p class="absolute bottom-0 left-0 right-0 bg-black/50 text-white text-xs px-2 py-1 truncate opacity-0 group-hover:opacity-100 transition-opacity">{{f.name}}</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: 帳號管理 -->
+<div v-if="showAccMgr" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+  <div class="absolute inset-0 bg-black/50" @click="showAccMgr=false"></div>
+  <div class="relative bg-white rounded-xl shadow-2xl w-full max-w-md">
+    <div class="flex items-center justify-between px-6 py-4 border-b">
+      <h2 class="text-lg font-semibold">帳號管理</h2>
+      <button @click="showAccMgr=false" class="text-gray-400 hover:text-gray-600 text-2xl leading-none">×</button>
+    </div>
+    <div class="px-6 py-4">
+      <p class="text-sm font-medium text-gray-700 mb-3">現有帳號</p>
+      <div class="space-y-2 mb-5">
+        <div v-for="a in accounts" :key="a.id" class="flex items-center justify-between bg-gray-50 px-3 py-2 rounded-lg">
+          <div class="flex items-center gap-2">
+            <div class="w-7 h-7 rounded-full bg-indigo-100 flex items-center justify-center text-xs font-bold text-indigo-700">{{a.username[0]?.toUpperCase()}}</div>
+            <span class="text-sm font-medium text-gray-800">{{a.username}}</span>
+            <span v-if="a.username===currentUser" class="text-xs text-indigo-500 bg-indigo-50 px-1.5 py-0.5 rounded">登入中</span>
+          </div>
+          <button v-if="a.username!=='admin'" @click="deleteAccount(a.id,a.username)" class="text-red-500 text-xs hover:underline">刪除</button>
+          <span v-else class="text-xs text-gray-300">預設</span>
+        </div>
+      </div>
+      <p class="text-sm font-medium text-gray-700 mb-2">新增管理員帳號</p>
+      <div class="flex gap-2">
+        <input v-model="newAcc.username" class="input-field flex-1" placeholder="帳號">
+        <input v-model="newAcc.password" type="password" class="input-field flex-1" placeholder="密碼">
+        <button @click="addAccount" class="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm shrink-0 hover:bg-indigo-700">新增</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div v-if="toast" class="fixed bottom-5 right-5 bg-gray-800 text-white text-sm px-4 py-2 rounded-lg shadow-lg z-[100]">{{toast}}</div>
+
+</div><!-- /main-app-wrapper -->
+</div><!-- /app -->
+
+<script>
+const db = new Dexie('包租代管v2');
+db.version(1).stores({
+  properties:'id', contracts:'id', tenants:'id',
+  deposits:'id', rent_records:'id', mgmt_fee_records:'id',
+  maintenance:'id', files:'id,parentId', settings:'key'
+});
+db.version(2).stores({
+  accounts:'id,username'
+});
+
+function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2); }
+function fuzzy(items,q,keys){ if(!q||!q.trim()) return items; return new Fuse(items,{keys,threshold:0.35,minMatchCharLength:1}).search(q).map(r=>r.item); }
+function daysUntil(ds){ if(!ds)return null; const d=new Date(ds),now=new Date(); now.setHours(0,0,0,0); return Math.round((d-now)/86400000); }
+function contractStatus(ed){ if(!ed)return '生效中'; const d=daysUntil(ed); if(d<0)return '已到期'; if(d<=30)return '即將到期'; return '生效中'; }
+function N(v){ return Number(v||0); }
+function ym(y,m){ return `${y}-${String(m).padStart(2,'0')}`; }
+
+const CHART_COLORS=['#6366f1','#10b981','#f59e0b','#ef4444','#8b5cf6','#06b6d4','#ec4899','#14b8a6','#f97316','#84cc16'];
+
+let _charts={};
+function destroyChart(k){ if(_charts[k]){ _charts[k].destroy(); delete _charts[k]; } }
+
+const { createApp } = Vue;
+createApp({
+  data(){
+    return {
+      // ── Login ──
+      isLoggedIn: !!sessionStorage.getItem('rms_user'),
+      currentUser: sessionStorage.getItem('rms_user')||'',
+      loginForm: {username:'', password:''},
+      loginError: '',
+      accounts: [],
+      showAccMgr: false,
+      newAcc: {username:'', password:''},
+      // ── App ──
+      page:'dashboard', fTab:'rent',
+      properties:[], contracts:[], tenants:[],
+      deposits:[], rent_records:[], mgmt_fee_records:[], maintenance:[],
+      q:{properties:'',contracts:'',deposits:'',rent:'',mgmt:'',maintenance:'',tenants:''},
+      modal:null, fs:'', formTitle:'', fd:{},
+      saving:false, uploading:false,
+      detailTenant:null,
+      albumRec:null, albumFiles:[], albumLoading:false, albumCounts:{}, _albumUrls:[],
+      toast:null, _toastTimer:null,
+      // 修繕分類
+      defaultCategories:['水電','管線','油漆','門窗','冷氣','廚房','衛浴','網路','家具家電','結構','其他'],
+      maintCategories:['水電','管線','油漆','門窗','冷氣','廚房','衛浴','網路','家具家電','結構','其他'],
+      newCategory:'', showCatMgr:false,
+      maintFilter:{prop:'',year:''},
+      // ROI
+      roi:{},
+      // 合約走勢篩選
+      contractChartProp:'',
+      navItems:[
+        {id:'dashboard',label:'儀表板',icon:'📊'},
+        {id:'properties',label:'物件管理',icon:'🏠'},
+        {id:'tenants',label:'房客管理',icon:'👤'},
+        {id:'contracts',label:'合約管理',icon:'📄'},
+        {id:'financial',label:'財務管理',icon:'💰'},
+        {id:'maintenance',label:'修繕管理',icon:'🔧'},
+      ],
+      months:['01','02','03','04','05','06','07','08','09','10','11','12'],
+    };
+  },
+  computed:{
+    filteredProperties(){ return fuzzy(this.properties,this.q.properties,['name','address','type','owner','notes']); },
+    filteredContracts(){ return fuzzy(this.contracts,this.q.contracts,['propertyName','tenantName','status','role','notes']); },
+    filteredDeposits(){ return fuzzy(this.deposits,this.q.deposits,['propertyName','tenantName','status','notes']); },
+    filteredRent(){ return fuzzy(this.rent_records,this.q.rent,['propertyName','tenantName','status','year','month','paymentMethod']); },
+    filteredMgmt(){ return fuzzy(this.mgmt_fee_records,this.q.mgmt,['propertyName','tenantName','status','year','month']); },
+    filteredMaint(){
+      let r=this.maintenance;
+      if(this.maintFilter.prop) r=r.filter(m=>m.propertyName===this.maintFilter.prop);
+      if(this.maintFilter.year) r=r.filter(m=>(m.date||'').startsWith(this.maintFilter.year));
+      return fuzzy(r,this.q.maintenance,['propertyName','category','description','contractor','status','notes']);
+    },
+    filteredTenants(){ return fuzzy(this.tenants,this.q.tenants,['name','phone','email','occupation','notes','preferences','familyMembers']); },
+    activeContracts(){ return this.contracts.filter(c=>c.status==='生效中'); },
+    expiringContracts(){ return this.contracts.filter(c=>{ const d=daysUntil(c.endDate); return d!=null&&d>=0&&d<=30; }); },
+    unpaidRent(){ return [...this.rent_records,...this.mgmt_fee_records].filter(r=>r.status==='未繳'||r.status==='逾期'); },
+    pendingMaint(){ return this.maintenance.filter(m=>m.status==='待處理'||m.status==='處理中'); },
+    maintYears(){
+      const s=new Set(this.maintenance.map(m=>(m.date||'').slice(0,4)).filter(Boolean));
+      return [...s].sort().reverse();
+    },
+    maintByCat(){
+      let r=this.maintenance;
+      if(this.maintFilter.prop) r=r.filter(m=>m.propertyName===this.maintFilter.prop);
+      if(this.maintFilter.year) r=r.filter(m=>(m.date||'').startsWith(this.maintFilter.year));
+      const o={};
+      r.forEach(m=>{ if(m.amount){ o[m.category]=(o[m.category]||0)+N(m.amount); } });
+      return Object.fromEntries(Object.entries(o).sort((a,b)=>b[1]-a[1]));
+    },
+    maintMaxCat(){ const v=Object.values(this.maintByCat); return v.length?Math.max(...v):1; },
+  },
+  watch:{
+    page(v){ this.$nextTick(()=>this.renderChartsForPage(v)); },
+    fTab(v){ if(v==='roi') this.$nextTick(()=>this.renderRoiChart()); },
+    maintFilter:{deep:true, handler(){ this.$nextTick(()=>this.renderMaintCharts()); }},
+    maintenance(){ this.$nextTick(()=>this.renderMaintCharts()); },
+    contractChartProp(){ this.$nextTick(()=>this.renderContractTrendChart()); },
+    contracts(){ this.$nextTick(()=>this.renderContractTrendChart()); },
+  },
+  methods:{
+    // ── Auth ──
+    async hashPw(pw){
+      const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(pw));
+      return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');
+    },
+    async initDefaultAccount(){
+      const n=await db.accounts.count();
+      if(n===0){
+        const h=await this.hashPw('0921711025');
+        await db.accounts.put({id:uid(),username:'admin',passwordHash:h,createdAt:new Date().toISOString()});
+      }
+    },
+    async doLogin(){
+      if(!this.loginForm.username.trim()||!this.loginForm.password){
+        this.loginError='請輸入帳號和密碼'; return;
+      }
+      const h=await this.hashPw(this.loginForm.password);
+      const acc=await db.accounts.where('username').equals(this.loginForm.username.trim()).first();
+      if(acc&&acc.passwordHash===h){
+        sessionStorage.setItem('rms_user',acc.username);
+        this.currentUser=acc.username;
+        this.isLoggedIn=true;
+        this.loginError='';
+        this.loginForm={username:'',password:''};
+        await this.loadAll();
+        await this.refreshContracts();
+        this.$nextTick(()=>this.renderChartsForPage(this.page));
+      } else {
+        this.loginError='帳號或密碼錯誤';
+      }
+    },
+    doLogout(){
+      if(!confirm('確定登出？')) return;
+      sessionStorage.removeItem('rms_user');
+      this.isLoggedIn=false;
+      this.currentUser='';
+    },
+    async openAccMgr(){
+      this.accounts=await db.accounts.toArray();
+      this.showAccMgr=true;
+    },
+    async addAccount(){
+      if(!this.newAcc.username.trim()||!this.newAcc.password){
+        this.showToast('請填寫帳號和密碼'); return;
+      }
+      const exists=await db.accounts.where('username').equals(this.newAcc.username.trim()).first();
+      if(exists){ this.showToast('此帳號已存在'); return; }
+      const h=await this.hashPw(this.newAcc.password);
+      await db.accounts.put({id:uid(),username:this.newAcc.username.trim(),passwordHash:h,createdAt:new Date().toISOString()});
+      this.newAcc={username:'',password:''};
+      this.accounts=await db.accounts.toArray();
+      this.showToast('帳號已新增 ✓');
+    },
+    async deleteAccount(id,username){
+      if(username===this.currentUser){ this.showToast('不能刪除目前登入的帳號'); return; }
+      if(!confirm(`確定刪除帳號「${username}」？`)) return;
+      await db.accounts.delete(id);
+      this.accounts=await db.accounts.toArray();
+      this.showToast('帳號已刪除 ✓');
+    },
+
+    // ── Load ──
+    async loadAll(){
+      for(const t of ['properties','contracts','tenants','deposits','rent_records','mgmt_fee_records','maintenance'])
+        this[t]=await db[t].toArray();
+      const cats=await db.settings.get('maintCategories');
+      if(cats) this.maintCategories=cats.value;
+      const r=await db.settings.get('roi');
+      if(r) this.roi=r.value;
+      await this.loadAlbumCounts();
+    },
+    async loadAlbumCounts(){
+      const c={};
+      for(const m of this.maintenance){
+        const n=await db.files.where('parentId').equals(m.id).count();
+        if(n>0) c[m.id]=n;
+      }
+      this.albumCounts=c;
+    },
+
+    // ── Charts ──
+    renderChartsForPage(p){
+      if(p==='dashboard'){ this.renderRentChart(); this.renderMaintTrendChart(); }
+      if(p==='contracts') this.renderContractTrendChart();
+      if(p==='maintenance') this.renderMaintCharts();
+    },
+    renderRentChart(){
+      const el=this.$refs.rentChart; if(!el) return;
+      destroyChart('rent');
+      // last 12 months
+      const labels=[], data=[];
+      const now=new Date();
+      for(let i=11;i>=0;i--){
+        const d=new Date(now.getFullYear(),now.getMonth()-i,1);
+        const y=d.getFullYear().toString(), m=String(d.getMonth()+1).padStart(2,'0');
+        labels.push(`${y}/${m}`);
+        data.push(this.rent_records.filter(r=>r.year===y&&r.month===m&&r.status==='已繳').reduce((a,b)=>a+N(b.paidAmount||b.amount),0));
+      }
+      _charts.rent=new Chart(el,{type:'line',data:{labels,datasets:[{label:'租金收入',data,borderColor:'#6366f1',backgroundColor:'rgba(99,102,241,.1)',tension:.3,fill:true}]},options:{plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{callback:v=>'$'+v.toLocaleString()}}}}});
+    },
+    renderMaintTrendChart(){
+      const el=this.$refs.maintChart; if(!el) return;
+      destroyChart('maintTrend');
+      const labels=[], data=[];
+      const now=new Date();
+      for(let i=11;i>=0;i--){
+        const d=new Date(now.getFullYear(),now.getMonth()-i,1);
+        const y=d.getFullYear().toString(), m=String(d.getMonth()+1).padStart(2,'0');
+        labels.push(`${y}/${m}`);
+        data.push(this.maintenance.filter(r=>(r.date||'').startsWith(`${y}-${m}`)).reduce((a,b)=>a+N(b.amount),0));
+      }
+      _charts.maintTrend=new Chart(el,{type:'bar',data:{labels,datasets:[{label:'修繕費用',data,backgroundColor:'rgba(239,68,68,.6)',borderRadius:4}]},options:{plugins:{legend:{display:false}},scales:{y:{beginAtZero:true,ticks:{callback:v=>'$'+v.toLocaleString()}}}}});
+    },
+    renderContractTrendChart(){
+      const el=this.$refs.contractTrendChart; if(!el) return;
+      destroyChart('cTrend');
+      let contracts=this.contracts;
+      if(this.contractChartProp) contracts=contracts.filter(c=>c.propertyId===this.contractChartProp);
+      if(!contracts.length){ _charts.cTrend=new Chart(el,{type:'line',data:{labels:[],datasets:[]},options:{}}); return; }
+      // build timeline of contract rentAmount changes per property
+      const props=this.contractChartProp?[this.properties.find(p=>p.id===this.contractChartProp)].filter(Boolean):this.properties;
+      const allDates=new Set();
+      contracts.forEach(c=>{ if(c.startDate)allDates.add(c.startDate.slice(0,7)); });
+      const labels=[...allDates].sort();
+      const datasets=props.map((p,i)=>{
+        const pContracts=contracts.filter(c=>c.propertyId===p.id).sort((a,b)=>a.startDate?.localeCompare(b.startDate));
+        const data=labels.map(ym=>{
+          const c=pContracts.filter(c=>c.startDate&&c.startDate.slice(0,7)<=ym&&(!c.endDate||c.endDate.slice(0,7)>=ym)).slice(-1)[0];
+          return c?N(c.rentAmount):null;
+        });
+        return {label:p.name,data,borderColor:CHART_COLORS[i%CHART_COLORS.length],tension:.3,spanGaps:true};
+      });
+      _charts.cTrend=new Chart(el,{type:'line',data:{labels,datasets},options:{plugins:{legend:{position:'bottom'}},scales:{y:{beginAtZero:false,ticks:{callback:v=>'$'+v.toLocaleString()}}}}});
+    },
+    renderMaintCharts(){
+      this.renderMaintPieChart();
+    },
+    renderMaintPieChart(){
+      const el=this.$refs.maintPieChart; if(!el) return;
+      destroyChart('maintPie');
+      const cats=this.maintByCat;
+      const labels=Object.keys(cats), data=Object.values(cats);
+      if(!labels.length){ _charts.maintPie=new Chart(el,{type:'doughnut',data:{labels:[],datasets:[{data:[]}]},options:{}}); return; }
+      _charts.maintPie=new Chart(el,{type:'doughnut',data:{labels,datasets:[{data,backgroundColor:CHART_COLORS.slice(0,labels.length),borderWidth:2}]},options:{plugins:{legend:{position:'right'}},cutout:'55%'}});
+    },
+    renderRoiChart(){
+      const el=this.$refs.roiChart; if(!el) return;
+      destroyChart('roi');
+      const labels=this.properties.map(p=>p.name);
+      const data=this.properties.map(p=>{ const r=this.roiResult(p); return r?parseFloat(r.roi.toFixed(2)):0; });
+      _charts.roi=new Chart(el,{type:'bar',data:{labels,datasets:[{label:'ROI (%)',data,backgroundColor:data.map(v=>v>=0?'rgba(16,185,129,.7)':'rgba(239,68,68,.7)'),borderRadius:4}]},options:{plugins:{legend:{display:false}},scales:{y:{ticks:{callback:v=>v+'%'}}}}});
+    },
+
+    // ── Modal ──
+    openAdd(section){
+      this.fs=section; this.formTitle='新增'+this.secLabel(section);
+      this.fd=this.defaultFd(section); this.modal='form';
+    },
+    openEdit(section,rec){
+      this.fs=section; this.formTitle='編輯'+this.secLabel(section);
+      this.fd={...rec};
+      if(section==='contracts'&&rec.contractFileId){
+        db.files.where('parentId').equals(rec.contractFileId).first().then(f=>{ if(f)this.fd._fn=f.name; });
+      }
+      this.modal='form';
+    },
+    secLabel(s){ return {properties:'物件',contracts:'合約',tenants:'房客',deposits:'押金記錄',rent_records:'租金記錄',mgmt_fee_records:'管理費記錄',maintenance:'修繕記錄'}[s]||s; },
+    defaultFd(s){
+      const today=new Date().toISOString().slice(0,10), y=new Date().getFullYear().toString();
+      return {
+        properties:{id:uid(),name:'',address:'',type:'住宅',owner:'房東',carParkNo:'',carParkRent:'',bikeParkNo:'',bikeParkRent:'',notes:''},
+        contracts:{id:uid(),propertyId:'',propertyName:'',tenantId:'',tenantName:'',startDate:today,endDate:'',rentAmount:'',managementFee:'',carParkFee:'',bikeParkFee:'',depositAmount:'',depositMonths:'2',role:'房東',notes:'',contractFileId:''},
+        tenants:{id:uid(),name:'',idNumber:'',phone:'',email:'',lineId:'',emergencyName:'',emergencyPhone:'',occupation:'',familyMembers:'',preferences:'',notes:'',avatar:'',createdAt:today},
+        deposits:{id:uid(),propertyName:'',tenantName:'',amount:'',receivedDate:today,returnedDate:'',status:'持有中',notes:''},
+        rent_records:{id:uid(),propertyName:'',tenantName:'',amount:'',year:y,month:'',dueDate:'',paidDate:'',paidAmount:'',status:'未繳',paymentMethod:'',notes:''},
+        mgmt_fee_records:{id:uid(),propertyName:'',tenantName:'',amount:'',year:y,month:'',dueDate:'',paidDate:'',paidAmount:'',status:'未繳',paymentMethod:'',notes:''},
+        maintenance:{id:uid(),propertyId:'',propertyName:'',date:today,category:this.maintCategories[0]||'其他',description:'',amount:'',contractor:'',status:'待處理',notes:''},
+      }[s]||{id:uid()};
+    },
+
+    // ── Save ──
+    async saveForm(){
+      if(this.fs==='contracts') this.fd.status=contractStatus(this.fd.endDate);
+      const rec={...this.fd}; delete rec._fn;
+      this.saving=true;
+      try{
+        await db[this.fs].put(rec);
+        this[this.fs]=await db[this.fs].toArray();
+        if(this.fs==='contracts') await this.refreshContracts();
+        this.modal=null; this.showToast('儲存成功 ✓');
+      }catch(e){ this.showToast('儲存失敗: '+e.message); }
+      finally{ this.saving=false; }
+    },
+    async refreshContracts(){
+      for(const c of this.contracts){
+        const ns=contractStatus(c.endDate);
+        if(ns!==c.status) await db.contracts.update(c.id,{status:ns});
+      }
+      this.contracts=await db.contracts.toArray();
+    },
+
+    // ── Delete ──
+    async delRecord(section,id){
+      if(!confirm('確定刪除？'))return;
+      if(section==='maintenance'||section==='contracts') await db.files.where('parentId').equals(id).delete();
+      await db[section].delete(id);
+      this[section]=await db[section].toArray();
+      if(section==='maintenance') await this.loadAlbumCounts();
+      this.showToast('已刪除');
+    },
+
+    // ── Auto generate monthly records ──
+    async autoGenerate(table){
+      const now=new Date(), y=now.getFullYear().toString(), m=String(now.getMonth()+1).padStart(2,'0');
+      const active=this.contracts.filter(c=>c.status==='生效中');
+      if(!active.length){ this.showToast('目前無生效合約'); return; }
+      let count=0;
+      for(const c of active){
+        const amtField=table==='rent_records'?'rentAmount':'managementFee';
+        const amt=N(c[amtField]);
+        if(!amt) continue;
+        const exists=this[table].find(r=>r.propertyName===c.propertyName&&r.tenantName===c.tenantName&&r.year===y&&r.month===m);
+        if(exists) continue;
+        const due=`${y}-${m}-05`;
+        await db[table].put({id:uid(),propertyName:c.propertyName,tenantName:c.tenantName,amount:String(amt),year:y,month:m,dueDate:due,paidDate:'',paidAmount:'',status:'未繳',paymentMethod:'',notes:''});
+        count++;
+      }
+      this[table]=await db[table].toArray();
+      this.showToast(count>0?`已產生 ${count} 筆 ${y}/${m} 應收記錄`:`${y}/${m} 已全部建立過了`);
+    },
+
+    // ── Mark paid ──
+    async markPaid(rec,table){
+      const today=new Date().toISOString().slice(0,10);
+      await db[table].update(rec.id,{status:'已繳',paidDate:today,paidAmount:rec.amount});
+      this[table]=await db[table].toArray();
+      this.showToast('已確認收款 ✓');
+    },
+
+    // ── ROI ──
+    setRoi(propId,field,val){ if(!this.roi[propId])this.roi[propId]={}; this.roi[propId][field]=val; },
+    async saveRoi(){
+      await db.settings.put({key:'roi',value:this.roi});
+      this.showToast('成本設定已儲存 ✓');
+      this.$nextTick(()=>this.renderRoiChart());
+    },
+    roiResult(p){
+      const r=this.roi[p.id]; if(!r||!r.purchaseCost) return null;
+      const ac=this.contracts.filter(c=>c.propertyId===p.id&&c.status==='生效中').slice(-1)[0];
+      const rentIncome=N(ac?.rentAmount)*12;
+      const mgmtIncome=N(ac?.managementFee)*12;
+      const fixedCost=N(r.houseTax)+N(r.landTax);
+      const loanCost=N(r.loanInterest)*12;
+      const maintCost=this.maintenance.filter(m=>m.propertyId===p.id||m.propertyName===p.name).reduce((a,b)=>a+N(b.amount),0)/Math.max(1,this.maintYears.length||1);
+      const netIncome=rentIncome+mgmtIncome-fixedCost-loanCost-maintCost;
+      const roi=N(r.purchaseCost)>0?(netIncome/N(r.purchaseCost))*100:0;
+      return {rentIncome,mgmtIncome,fixedCost,loanCost,maintCost:Math.round(maintCost),netIncome:Math.round(netIncome),roi};
+    },
+
+    // ── Categories ──
+    addCategory(){
+      const c=this.newCategory.trim();
+      if(!c||this.maintCategories.includes(c))return;
+      this.maintCategories.push(c); this.newCategory='';
+      db.settings.put({key:'maintCategories',value:this.maintCategories});
+    },
+    removeCategory(i){
+      this.maintCategories.splice(i,1);
+      db.settings.put({key:'maintCategories',value:this.maintCategories});
+    },
+
+    // ── Helpers ──
+    totalParkRent(c){ return N(c.carParkFee)+N(c.bikeParkFee)||0; },
+    onPropSel(){ const p=this.properties.find(x=>x.id===this.fd.propertyId); if(p){this.fd.propertyName=p.name;} },
+    onTntSel(){ const t=this.tenants.find(x=>x.id===this.fd.tenantId); if(t)this.fd.tenantName=t.name; },
+    onMaintPropSel(){ const p=this.properties.find(x=>x.id===this.fd.propertyId); if(p)this.fd.propertyName=p.name; },
+
+    // ── Avatar ──
+    async uploadAvatar(e){
+      const file=e.target.files[0]; if(!file) return;
+      const reader=new FileReader();
+      reader.onload=ev=>{ this.fd.avatar=ev.target.result; };
+      reader.readAsDataURL(file);
+      e.target.value='';
+    },
+
+    // ── Contract file ──
+    async uploadContract(e){
+      const file=e.target.files[0]; if(!file) return;
+      this.uploading=true;
+      try{
+        const parentId=this.fd.id;
+        await db.files.where('parentId').equals(parentId).delete();
+        const buf=await file.arrayBuffer();
+        await db.files.put({id:uid(),parentId,name:file.name,type:file.type,blob:new Blob([buf],{type:file.type})});
+        this.fd.contractFileId=parentId; this.fd._fn=file.name;
+        this.showToast('文件已上傳');
+      }finally{ this.uploading=false; e.target.value=''; }
+    },
+    async viewContract(){
+      const f=await db.files.where('parentId').equals(this.fd.contractFileId).first();
+      if(!f) return;
+      const url=URL.createObjectURL(f.blob);
+      window.open(url,'_blank');
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+    },
+
+    // ── Album ──
+    async openAlbum(rec){
+      this.albumRec=rec; this.albumFiles=[]; this.albumLoading=true; this.modal='album';
+      await this.loadAlbumFiles();
+    },
+    async loadAlbumFiles(){
+      this.albumLoading=true;
+      this._albumUrls.forEach(u=>URL.revokeObjectURL(u)); this._albumUrls=[];
+      const files=await db.files.where('parentId').equals(this.albumRec.id).toArray();
+      this.albumFiles=files.map(f=>{ if(f.type.startsWith('image/')){const u=URL.createObjectURL(f.blob);this._albumUrls.push(u);return{...f,previewUrl:u};} return f; });
+      this.albumLoading=false;
+    },
+    async uploadAlbum(e){
+      const files=Array.from(e.target.files); if(!files.length)return;
+      this.uploading=true;
+      try{
+        for(const f of files){ const buf=await f.arrayBuffer(); await db.files.put({id:uid(),parentId:this.albumRec.id,name:f.name,type:f.type,blob:new Blob([buf],{type:f.type}),createdAt:new Date().toISOString()}); }
+        await this.loadAlbumFiles(); await this.loadAlbumCounts();
+        this.showToast(`已上傳 ${files.length} 個檔案`);
+      }finally{ this.uploading=false; e.target.value=''; }
+    },
+    openFile(f){ const url=f.previewUrl||URL.createObjectURL(f.blob); window.open(url,'_blank'); },
+    async delAlbumFile(id){ if(!confirm('確定刪除？'))return; await db.files.delete(id); await this.loadAlbumFiles(); await this.loadAlbumCounts(); },
+    closeAlbum(){ this._albumUrls.forEach(u=>URL.revokeObjectURL(u)); this._albumUrls=[]; this.modal=null; this.albumRec=null; this.albumFiles=[]; },
+
+    // ── Tenant detail ──
+    viewTenant(t){ this.detailTenant=t; this.modal='tenantDetail'; },
+
+    // ── Status CSS ──
+    cStatusCls(s){ return {'生效中':'bg-green-100 text-green-800','即將到期':'bg-yellow-100 text-yellow-800','已到期':'bg-red-100 text-red-800','已終止':'bg-gray-100 text-gray-600'}[s]||'bg-gray-100 text-gray-600'; },
+    pStatusCls(s){ return {'已繳':'bg-green-100 text-green-800','未繳':'bg-red-100 text-red-800','逾期':'bg-red-100 text-red-800','部分繳納':'bg-yellow-100 text-yellow-800'}[s]||'bg-gray-100 text-gray-600'; },
+    dStatusCls(s){ return {'持有中':'bg-blue-100 text-blue-800','已返還':'bg-green-100 text-green-800','扣押':'bg-red-100 text-red-800'}[s]||'bg-gray-100 text-gray-600'; },
+    mStatusCls(s){ return {'待處理':'bg-yellow-100 text-yellow-800','處理中':'bg-blue-100 text-blue-800','已完成':'bg-green-100 text-green-800','取消':'bg-gray-100 text-gray-600'}[s]||'bg-gray-100 text-gray-600'; },
+
+    fmtNum(n){ return Number(n||0).toLocaleString('zh-TW'); },
+    daysUntil,
+    showToast(msg){ if(this._toastTimer)clearTimeout(this._toastTimer); this.toast=msg; this._toastTimer=setTimeout(()=>this.toast=null,2800); },
+
+    // ── Excel Export ──
+    exportExcel(){
+      const wb=XLSX.utils.book_new();
+      const now=new Date(), ds=now.toLocaleDateString('zh-TW'), y=now.getFullYear().toString();
+      const depHeld=this.deposits.filter(d=>d.status==='持有中').reduce((a,b)=>a+N(b.amount),0);
+      const rentIn=this.rent_records.filter(r=>r.year===y&&r.status==='已繳').reduce((a,b)=>a+N(b.paidAmount||b.amount),0);
+      const rentOut=this.rent_records.filter(r=>r.year===y&&(r.status==='未繳'||r.status==='逾期')).reduce((a,b)=>a+N(b.amount),0);
+      const mgmtIn=this.mgmt_fee_records.filter(r=>r.year===y&&r.status==='已繳').reduce((a,b)=>a+N(b.paidAmount||b.amount),0);
+      const maintCost=this.maintenance.filter(m=>m.date&&m.date.startsWith(y)).reduce((a,b)=>a+N(b.amount),0);
+      // 摘要
+      const ws0=XLSX.utils.aoa_to_sheet([
+        ['贏家甄選不動產管理系統 統計報表'],['匯出日期',ds],[''],
+        ['■ 基本統計'],['項目','數值'],
+        ['物件總數',this.properties.length],['生效合約',this.activeContracts.length],
+        ['即將到期(30天)',this.expiringContracts.length],['房客總數',this.tenants.length],[''],
+        ['■ '+y+'年 財務統計'],['項目','金額(元)'],
+        ['持有押金',depHeld],['租金收入',rentIn],['未收租金',rentOut],
+        ['管理費收入',mgmtIn],['修繕費用',maintCost],['年淨收益',rentIn+mgmtIn-maintCost],[''],
+        ['■ 待處理'],['項目','數量'],
+        ['待收款(筆)',this.unpaidRent.length],['待處理修繕',this.pendingMaint.length],
+      ]);
+      ws0['!cols']=[{wch:28},{wch:16}];
+      XLSX.utils.book_append_sheet(wb,ws0,'統計摘要');
+      // 每月收支
+      const mo={};
+      this.rent_records.filter(r=>r.status==='已繳').forEach(r=>{ const k=ym(r.year,r.month); if(!mo[k])mo[k]={y:r.year,m:r.month,rent:0,mgmt:0,maint:0}; mo[k].rent+=N(r.paidAmount||r.amount); });
+      this.mgmt_fee_records.filter(r=>r.status==='已繳').forEach(r=>{ const k=ym(r.year,r.month); if(!mo[k])mo[k]={y:r.year,m:r.month,rent:0,mgmt:0,maint:0}; mo[k].mgmt+=N(r.paidAmount||r.amount); });
+      this.maintenance.filter(m=>m.amount&&m.date).forEach(m=>{ const k=m.date.slice(0,7); if(!mo[k])mo[k]={y:m.date.slice(0,4),m:m.date.slice(5,7),rent:0,mgmt:0,maint:0}; mo[k].maint+=N(m.amount); });
+      const moRows=Object.entries(mo).sort((a,b)=>a[0].localeCompare(b[0])).map(([,v])=>v);
+      const ws2=XLSX.utils.aoa_to_sheet([['年','月','租金收入','管理費收入','修繕費用','淨收入'],...moRows.map(r=>[r.y,r.m,r.rent,r.mgmt,r.maint,r.rent+r.mgmt-r.maint])]);
+      ws2['!cols']=[{wch:6},{wch:4},{wch:12},{wch:12},{wch:12},{wch:12}];
+      XLSX.utils.book_append_sheet(wb,ws2,'每月收支');
+      // 各明細
+      const add=(name,headers,rows)=>{ const ws=XLSX.utils.aoa_to_sheet([headers,...rows]); XLSX.utils.book_append_sheet(wb,ws,name); };
+      add('物件清單',['物件名稱','地址','類型','業主','汽車位','汽車停車費','機車位','機車停車費','備註'],
+        this.properties.map(p=>[p.name,p.address,p.type,p.owner,p.carParkNo||'',N(p.carParkRent),p.bikeParkNo||'',N(p.bikeParkRent),p.notes||'']));
+      add('合約清單',['物件','房客','起始日','結束日','月租金','管理費','汽車停車費','機車停車費','押金','押金月','角色','狀態','備註'],
+        this.contracts.map(c=>[c.propertyName,c.tenantName,c.startDate,c.endDate,N(c.rentAmount),N(c.managementFee),N(c.carParkFee),N(c.bikeParkFee),N(c.depositAmount),c.depositMonths,c.role,c.status,c.notes||'']));
+      add('押金記錄',['物件','房客','金額','收取日','返還日','狀態','備註'],
+        this.deposits.map(d=>[d.propertyName,d.tenantName,N(d.amount),d.receivedDate,d.returnedDate||'',d.status,d.notes||'']));
+      add('租金記錄',['物件','房客','年','月','應繳','截止日','繳費日','實繳','方式','狀態'],
+        this.rent_records.map(r=>[r.propertyName,r.tenantName,r.year,r.month,N(r.amount),r.dueDate||'',r.paidDate||'',N(r.paidAmount),r.paymentMethod||'',r.status]));
+      add('管理費記錄',['物件','房客','年','月','應繳','截止日','繳費日','實繳','方式','狀態'],
+        this.mgmt_fee_records.map(r=>[r.propertyName,r.tenantName,r.year,r.month,N(r.amount),r.dueDate||'',r.paidDate||'',N(r.paidAmount),r.paymentMethod||'',r.status]));
+      add('修繕記錄',['物件','日期','類別','說明','費用','承包商','狀態','備註'],
+        this.maintenance.map(m=>[m.propertyName,m.date,m.category,m.description,N(m.amount),m.contractor||'',m.status,m.notes||'']));
+      add('房客清單',['姓名','身份證','電話','Email','LINE','職業','家庭','喜好','緊急姓名','緊急電話','備註'],
+        this.tenants.map(t=>[t.name,t.idNumber||'',t.phone||'',t.email||'',t.lineId||'',t.occupation||'',t.familyMembers||'',t.preferences||'',t.emergencyName||'',t.emergencyPhone||'',t.notes||'']));
+      // 修繕分類統計
+      const catData=Object.entries(this.maintByCat);
+      add('修繕分類統計',['類別','費用合計(元)'],catData.map(([k,v])=>[k,v]));
+      XLSX.writeFile(wb,`包租代管統計_${now.toISOString().slice(0,10)}.xlsx`);
+      this.showToast('Excel 已下載 ✓');
+    },
+
+    // ── JSON backup ──
+    async exportJSON(){
+      const res={};
+      for(const t of ['properties','contracts','tenants','deposits','rent_records','mgmt_fee_records','maintenance'])
+        res[t]=await db[t].toArray();
+      const url=URL.createObjectURL(new Blob([JSON.stringify(res,null,2)],{type:'application/json'}));
+      const a=document.createElement('a'); a.href=url; a.download=`包租代管備份_${new Date().toISOString().slice(0,10)}.json`; a.click();
+      URL.revokeObjectURL(url); this.showToast('備份已下載 ✓');
+    },
+    async importJSON(e){
+      const file=e.target.files[0]; if(!file)return;
+      if(!confirm('匯入將覆蓋現有資料，確定繼續？')){ e.target.value=''; return; }
+      try{
+        const data=JSON.parse(await file.text());
+        for(const t of ['properties','contracts','tenants','deposits','rent_records','mgmt_fee_records','maintenance']){
+          if(!data[t])continue;
+          await db[t].clear(); if(data[t].length)await db[t].bulkPut(data[t]);
+        }
+        await this.loadAll(); this.showToast('匯入成功 ✓');
+      }catch(err){ this.showToast('匯入失敗: '+err.message); }
+      e.target.value='';
+    },
+  },
+  async mounted(){
+    await this.initDefaultAccount();
+    if(this.isLoggedIn){
+      await this.loadAll();
+      await this.refreshContracts();
+      this.$nextTick(()=>this.renderChartsForPage(this.page));
+    }
+  }
+}).mount('#app');
+</script>
+</body>
+</html>

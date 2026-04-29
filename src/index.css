@@ -1,0 +1,111 @@
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  * { box-sizing: border-box; }
+
+  body {
+    background-color: #0d1117;
+    color: #c9d1d9;
+    font-family: 'Inter', 'Noto Sans TC', sans-serif;
+  }
+
+  /* 捲軸美化 */
+  ::-webkit-scrollbar { width: 5px; height: 5px; }
+  ::-webkit-scrollbar-track { background: #0d1117; }
+  ::-webkit-scrollbar-thumb { background: #30363d; border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: #484f58; }
+}
+
+@layer components {
+  /* ── 輸入框 ── */
+  .input-field {
+    @apply w-full rounded-lg px-3 py-2 text-sm
+           focus:outline-none transition-colors;
+    background-color: #0d1117;
+    border: 1px solid #30363d;
+    color: #c9d1d9;
+  }
+  .input-field::placeholder { color: #484f58; }
+  .input-field:hover  { border-color: #484f58; }
+  .input-field:focus  { border-color: #388bfd; box-shadow: 0 0 0 3px rgba(56,139,253,0.15); }
+
+  /* ── 篩選欄位 ── */
+  .filter-input {
+    @apply rounded-lg px-3 py-2 text-sm focus:outline-none transition-colors;
+    background-color: #0d1117;
+    border: 1px solid #30363d;
+    color: #c9d1d9;
+  }
+  .filter-input::placeholder { color: #484f58; }
+  .filter-input:hover { border-color: #484f58; }
+  .filter-input:focus { border-color: #388bfd; box-shadow: 0 0 0 3px rgba(56,139,253,0.15); }
+
+  /* ── 按鈕 ── */
+  .btn-primary {
+    @apply px-4 py-2 rounded-lg text-sm font-medium transition-all whitespace-nowrap;
+    background: linear-gradient(135deg, #1f6feb, #388bfd);
+    color: #fff;
+    box-shadow: 0 0 14px rgba(56,139,253,0.3);
+  }
+  .btn-primary:hover {
+    background: linear-gradient(135deg, #388bfd, #58a6ff);
+    box-shadow: 0 0 20px rgba(56,139,253,0.5);
+  }
+  .btn-primary:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .btn-success {
+    @apply px-4 py-2 rounded-lg text-sm font-medium transition-all whitespace-nowrap;
+    background: linear-gradient(135deg, #238636, #2ea043);
+    color: #fff;
+    box-shadow: 0 0 12px rgba(46,160,67,0.25);
+  }
+  .btn-success:hover { box-shadow: 0 0 20px rgba(46,160,67,0.45); }
+  .btn-success:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .btn-ghost {
+    @apply px-4 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap;
+    background-color: #21262d;
+    border: 1px solid #30363d;
+    color: #8b949e;
+  }
+  .btn-ghost:hover { background-color: #30363d; color: #c9d1d9; }
+
+  /* ── 卡片 ── */
+  .card {
+    background-color: #161b22;
+    border: 1px solid #21262d;
+    border-radius: 0.75rem;
+    padding: 1.25rem;
+  }
+
+  /* ── 表格 ── */
+  .data-table { @apply w-full text-sm; }
+  .data-table-wrap {
+    background-color: #161b22;
+    border: 1px solid #21262d;
+    border-radius: 0.75rem;
+    overflow: hidden;
+  }
+  .data-table thead { background-color: #0d1117; border-bottom: 1px solid #21262d; }
+  .data-table th {
+    @apply text-left px-4 py-3 text-xs font-semibold uppercase tracking-wider;
+    color: #6e7681;
+  }
+  .data-table tbody tr { border-bottom: 1px solid #21262d; transition: background 0.12s; }
+  .data-table tbody tr:last-child { border-bottom: none; }
+  .data-table tbody tr:hover { background-color: #1c2128; }
+  .data-table td { @apply px-4 py-3; color: #c9d1d9; }
+
+  /* ── 頁面標題 ── */
+  .page-title { @apply text-xl font-bold mb-6; color: #e6edf3; }
+
+  /* ── 區塊標題 ── */
+  .section-title {
+    @apply text-xs font-semibold uppercase tracking-wider mb-3;
+    color: #6e7681;
+  }
+}

@@ -1,0 +1,3 @@
+@echo off
+cd /d "%~dp0"
+powershell -NoExit -ExecutionPolicy Bypass -Command "Write-Host '=== Build + Deploy ===' -ForegroundColor Cyan; Set-Location '%~dp0'; Write-Host '[1/2] Building...' -ForegroundColor Yellow; npm run build; if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD FAILED' -ForegroundColor Red; Read-Host 'Press Enter to exit'; exit 1 }; Write-Host '[2/2] Deploying to Firebase...' -ForegroundColor Yellow; firebase deploy --only hosting; if ($LASTEXITCODE -ne 0) { Write-Host 'DEPLOY FAILED' -ForegroundColor Red } else { Write-Host 'SUCCESS: https://winner-selection-rental-mgr.web.app' -ForegroundColor Green }; Read-Host 'Press Enter to close'"

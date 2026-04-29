@@ -1,0 +1,180 @@
+function getConfig() {
+  var props = PropertiesService.getScriptProperties();
+  return { lineToken: props.getProperty('LINE_TOKEN') || '', lineUserId: props.getProperty('LINE_USER_ID') || '' };
+}
+
+function getSheet(ss, name) {
+  var sh = ss.getSheetByName(name);
+  if (!sh) return [];
+  var data = sh.getDataRange().getValues();
+  if (data.length < 2) return [];
+  var headers = data[0];
+  return data.slice(1).map(function(row) {
+    var obj = {};
+    headers.forEach(function(h, i) { obj[h] = row[i]; });
+    return obj;
+  });
+}
+
+function getSpreadsheet() {
+  var allFiles = DriveApp.searchFiles("mimeType='application/vnd.google-apps.spreadsheet'");
+  if (!allFiles.hasNext()) { Logger.log('找不到任何試算表'); return null; }
+  var file = allFiles.next();
+  Logger.log('找到試算表: ' + file.getName());
+  return SpreadsheetApp.open(file);
+}
+
+function getNotificationEmails(ss) {
+  var sh = ss.getSheetByName('notification_recipients');
+  if (!sh) { Logger.log('找不到 notification_recipients，使用預設'); return ['shia711025@gmail.com']; }
+  var data = sh.getDataRange().getValues();
+  if (data.length < 2) return ['shia711025@gmail.com'];
+  var emails = [];
+  for (var i = 1; i < data.length; i++) {
+    var email = (data[i][1] + '').trim();
+    if (email && email.indexOf('@') > -1) emails.push(email);
+  }
+  if (emails.length === 0) return ['shia711025@gmail.com'];
+  Logger.log('通知收件人: ' + emails.join(', '));
+  return emails;
+}
+
+function isPaid(r) {
+  var s = (r.status + '').toLowerCase().trim();
+  return s === 'paid' || s === '已繳' || s === '已繳款' || s === 'completed'
+         || (r.paidDate && r.paidDate !== '');
+}
+
+function checkRentDue() {
+  var ss = getSpreadsheet();
+  if (!ss) return;
+  var contracts = getSheet(ss, 'contracts').filter(function(c) {
+    var s = (c.status + '').trim();
+    return s === 'active' || s === '生效中';
+  });
+  var rentRecords = getSheet(ss, 'rent_records');
+  var tenants     = getSheet(ss, 'tenants');
+  var today = new Date(); today.setHours(0,0,0,0);
+  var thisYear  = today.getFullYear();
+  var thisMonth = today.getMonth() + 1;
+  Logger.log('有效合約數: ' + contracts.length);
+  var items = [];
+  contracts.forEach(function(contract) {
+    var startDate    = new Date(contract.startDate);
+    var dueDay       = startDate.getDate();
+    var dueDate      = new Date(thisYear, thisMonth - 1, dueDay);
+    dueDate.setHours(0,0,0,0);
+    var daysUntilDue = Math.round((dueDate - today) / (1000 * 60 * 60 * 24));
+    // 合約到期倒數
+    var daysUntilExpiry = null;
+    if (contract.endDate) {
+      var endDate = new Date(contract.endDate);
+      endDate.setHours(0,0,0,0);
+      daysUntilExpiry = Math.round((endDate - today) / (1000 * 60 * 60 * 24));
+    }
+    var paid = rentRecords.some(function(r) {
+      return r.contractId === contract.id &&
+             parseInt(r.year)  === thisYear &&
+             parseInt(r.month) === thisMonth &&
+             isPaid(r);
+    });
+    var tenant     = tenants.find(function(t) { return t.id === contract.tenantId; });
+    var tenantName = (tenant && tenant.name) ? tenant.name : (contract.tenantName || '');
+    var totalAmt   = parseFloat(contract.rentAmount || 0)
+                   + parseFloat(contract.managementFee || 0)
+                   + parseFloat(contract.parkingFee || 0);
+    items.push({
+      propertyName:    contract.propertyName || '',
+      tenantName:      tenantName,
+      dueDay:          dueDay,
+      totalAmt:        totalAmt,
+      daysUntilDue:    daysUntilDue,
+      daysUntilExpiry: daysUntilExpiry,
+      endDate:         contract.endDate || '',
+      paid:            paid,
+      year:            thisYear,
+      month:           thisMonth
+    });
+  });
+  if (items.length === 0) { Logger.log('無有效合約'); return; }
+  var emails = getNotificationEmails(ss);
+  sendGmailReport(items, thisYear, thisMonth, emails);
+  sendLineReport(items, thisYear, thisMonth);
+}
+
+function sendGmailReport(items, year, month, emails) {
+  var subject = '[jasonrobotai] ' + year + '年' + month + '月 房租繳款狀況';
+  var html = '<html><body style="font-family:sans-serif;font-size:14px;">';
+  html += '<h2>' + year + '年' + month + '月 房租狀況</h2>';
+  items.forEach(function(n) {
+    html += '<div style="border:1px solid #ddd;border-radius:8px;padding:12px;margin:8px 0;">';
+    html += '<strong>' + n.propertyName + ' - ' + n.tenantName + '</strong><br>';
+    html += '繳款日：' + n.year + '年' + n.month + '月' + n.dueDay + '日<br>';
+    html += '應繳：NT$' + n.totalAmt.toLocaleString() + ' (月租+管理費+停車費)<br>';
+    if (n.paid) {
+      html += '<span style="color:#2e7d32;font-weight:bold;font-size:16px;">[OK] 已繳款</span><br>';
+    } else {
+      var color = n.daysUntilDue <= 3 ? '#d32f2f' : (n.daysUntilDue <= 7 ? '#f57c00' : '#1565c0');
+      html += '尚未繳 - 還有 <span style="color:' + color + ';font-weight:bold;font-size:28px;">' + n.daysUntilDue + '</span> 天<br>';
+    }
+    // 合約到期資訊
+    if (n.daysUntilExpiry !== null) {
+      var expColor = n.daysUntilExpiry <= 30 ? '#d32f2f' : (n.daysUntilExpiry <= 90 ? '#f57c00' : '#555');
+      html += '<span style="font-size:12px;color:' + expColor + ';">合約到期：' + n.endDate + '（還有 ' + n.daysUntilExpiry + ' 天）</span><br>';
+    }
+    html += '</div>';
+  });
+  html += '<hr><small>jasonrobotai 通知系統</small></body></html>';
+  GmailApp.sendEmail(emails.join(', '), subject, '', { htmlBody: html });
+  Logger.log('Gmail 已發送至: ' + emails.join(', '));
+}
+
+function sendLineReport(items, year, month) {
+  var cfg = getConfig();
+  if (!cfg.lineToken || !cfg.lineUserId) { Logger.log('LINE 設定未完成'); return; }
+  var NL = String.fromCharCode(10);
+  var msg = '[' + year + '年' + month + '月] 房租狀況' + NL + NL;
+  items.forEach(function(n) {
+    msg += n.propertyName + ' - ' + n.tenantName + NL;
+    msg += '  繳款日: ' + n.year + '/' + n.month + '/' + n.dueDay + NL;
+    msg += '  金額: NT$' + n.totalAmt.toLocaleString() + NL;
+    if (n.paid) {
+      msg += '  [OK] 已繳款' + NL;
+    } else {
+      var urgency = n.daysUntilDue <= 3 ? '[!!] ' : (n.daysUntilDue <= 7 ? '[!] ' : '');
+      msg += '  ' + urgency + '尚未繳 - 還有 ' + n.daysUntilDue + ' 天' + NL;
+    }
+    if (n.daysUntilExpiry !== null) {
+      var expWarn = n.daysUntilExpiry <= 30 ? '[到期警告] ' : (n.daysUntilExpiry <= 90 ? '[到期注意] ' : '');
+      msg += '  ' + expWarn + '合約到期: ' + n.endDate + '（剩 ' + n.daysUntilExpiry + ' 天）' + NL;
+    }
+    msg += NL;
+  });
+  UrlFetchApp.fetch('https://api.line.me/v2/bot/message/push', {
+    method: 'post', contentType: 'application/json',
+    headers: { 'Authorization': 'Bearer ' + cfg.lineToken },
+    payload: JSON.stringify({ to: cfg.lineUserId, messages: [{ type: 'text', text: msg }] }),
+    muteHttpExceptions: true
+  });
+  Logger.log('LINE 已發送');
+}
+
+function sendTestNow() { checkRentDue(); }
+
+function createDailyTrigger() {
+  ScriptApp.getProjectTriggers().forEach(function(t) {
+    if (t.getHandlerFunction() === 'checkRentDue') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('checkRentDue').timeBased().everyDays(1).atHour(8).create();
+  Logger.log('觸發條件已建立: 每天上午 8-9 點');
+}
+
+function doPost(e) {
+  try {
+    var events = JSON.parse(e.postData.contents).events || [];
+    events.forEach(function(ev) {
+      if (ev.type === 'message') Logger.log('userId: ' + ev.source.userId);
+    });
+    return ContentService.createTextOutput('OK');
+  } catch(err) { return ContentService.createTextOutput('Error'); }
+}

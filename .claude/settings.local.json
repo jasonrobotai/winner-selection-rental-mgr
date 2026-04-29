@@ -1,0 +1,35 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cmd.exe /c \"dir C:\\\\Program Files\\\\nodejs\\\\ 2>&1\")",
+      "Bash(powershell.exe -Command \"Get-Command node -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source; Get-Command npm -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source\")",
+      "Read(//c/Program Files/**)",
+      "Read(//c/Users/nina/AppData/Roaming/**)",
+      "Bash(powershell -Command \"Rename-Item -Path ''C:\\\\Users\\\\jason\\\\Documents\\\\Claude\\\\Projects\\\\贏家甄選_包租代管_管理系統\\\\包租代管管理系統.html'' -NewName ''贏家甄選資產管理系統.html''\")",
+      "Bash(powershell -Command \"Rename-Item ''C:\\\\Users\\\\jason\\\\Documents\\\\Claude\\\\Projects\\\\贏家甄選_包租代管_管理系統\\\\包租代管管理系統.html'' ''贏家甄選資產管理系統.html''\")",
+      "Bash(powershell -Command \"Get-ChildItem ''C:\\\\Users\\\\jason\\\\Documents\\\\Claude\\\\Projects\\\\贏家甄選_包租代管_管理系統'' | Select-Object Name\")",
+      "Bash(powershell -Command \"Rename-Item -Path ''C:\\\\Users\\\\jason\\\\Documents\\\\Claude\\\\Projects\\\\贏家甄選_包租代管_管理系統'' -NewName ''贏家甄選資產管理系統''\")",
+      "Bash(powershell -Command \"Get-ChildItem ''C:\\\\Users\\\\jason\\\\Documents\\\\Claude\\\\Projects\\\\贏家甄選_包租代管_管理系統'' -Filter ''*.html'' | ForEach-Object { $_Name }\")",
+      "Bash(powershell -Command \"Set-Location ''C:\\\\Users\\\\jason\\\\Documents\\\\Claude\\\\Projects''; Rename-Item -Path ''.\\\\贏家甄選_包租代管_管理系統'' -NewName ''贏家甄選資產管理系統''\")",
+      "Bash(powershell -Command \"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-ChildItem ''C:\\\\Users\\\\jason\\\\Documents\\\\Claude\\\\Projects\\\\贏家甄選_包租代管_管理系統'' -Filter ''*.html'' | Select-Object -ExpandProperty Name\")",
+      "Bash(powershell -Command \"Rename-Item ''C:\\\\Users\\\\jason\\\\Documents\\\\Claude\\\\Projects\\\\贏家甄選_包租代管_管理系統'' ''贏家甄選資產管理系統''\")",
+      "Bash(powershell -Command \"Set-Location ''C:\\\\Users\\\\jason\\\\Documents\\\\Claude\\\\Projects''; Rename-Item ''贏家甄選_包租代管_管理系統'' ''贏家甄選資產管理系統''; Test-Path ''C:\\\\Users\\\\jason\\\\Documents\\\\Claude\\\\Projects\\\\贏家甄選資產管理系統''\")",
+      "Bash(cmd /c \"cd C:\\\\Users\\\\jason\\\\Documents\\\\Claude\\\\Projects && ren 贏家甄選_包租代管_管理系統 贏家甄選資產管理系統 && echo SUCCESS\")",
+      "Bash(powershell -NonInteractive -Command \"& { Push-Location ''C:\\\\Users\\\\jason''; Rename-Item ''C:\\\\Users\\\\jason\\\\Documents\\\\Claude\\\\Projects\\\\贏家甄選_包租代管_管理系統'' ''C:\\\\Users\\\\jason\\\\Documents\\\\Claude\\\\Projects\\\\贏家甄選資產管理系統''; Pop-Location; Test-Path ''C:\\\\Users\\\\jason\\\\Documents\\\\Claude\\\\Projects\\\\贏家甄選資產管理系統'' }\")",
+      "Read(//c/Users/jason/**)",
+      "Bash(powershell -Command \"Rename-Item ''C:\\\\Users\\\\jason\\\\Documents\\\\Claude\\\\Projects\\\\贏家甄選_包租代管_管理系統'' ''贏家甄選資產管理系統''; Test-Path ''C:\\\\Users\\\\jason\\\\Documents\\\\Claude\\\\Projects\\\\贏家甄選資產管理系統''\")",
+      "Bash(npm run:*)",
+      "Bash(powershell -Command \"Rename-Item 'C:\\\\Users\\\\jason\\\\Documents\\\\Claude\\\\Projects\\\\贏家甄選_包租代管_管理系統\\\\贏家甄選資產管理系統.html' '贏家甄選不動產管理系統.html'; Write-Output 'HTML renamed OK'\")",
+      "Bash(powershell -Command \"Set-Location 'C:\\\\Users\\\\jason\\\\Documents\\\\Claude\\\\Projects'; Rename-Item '贏家甄選_包租代管_管理系統' '贏家甄選不動產管理系統'; Test-Path '贏家甄選不動產管理系統'\")",
+      "Bash(cmd /c \"cd /d \\\\\"C:\\\\Users\\\\jason\\\\Documents\\\\Claude\\\\Projects\\\\\" && ren \\\\\"贏家甄選_包租代管_管理系統\\\\\" \\\\\"贏家甄選不動產管理系統\\\\\" && echo SUCCESS || echo FAILED\")",
+      "Bash(powershell -NonInteractive -Command ':*)",
+      "Bash(firebase deploy:*)",
+      "Bash(xargs ls:*)",
+      "Bash(npx gh-pages:*)",
+      "Bash(dir \"C:\\\\Users\\\\jason\\\\Documents\\\\Claude\\\\Projects\\\\贏家甄選不動產管理系統\\\\scripts\\\\notification_system.gs\")",
+      "Bash(cmd /c systemBuildAndDeploy.bat)",
+      "Bash(awk 'NR>=388 && NR<=435' src/pages/Financial.jsx)",
+      "WebFetch(domain:p.w3layouts.com)"
+    ]
+  }
+}
