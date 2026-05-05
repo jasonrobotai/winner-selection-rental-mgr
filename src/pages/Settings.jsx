@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext';
 import { getOrCreateRootFolder, listFolders, renameFile } from '../services/drive';
 import { clearSpreadsheetCache } from '../services/sheets';
 import { SPREADSHEET_ID as HARDCODED_ID } from '../config/google';
-import { LS_IMS_ID_KEY } from '../services/investmentSyncApi';
+import { LS_IMS_ID_KEY, testImsConnection } from '../services/investmentSyncApi';
 
 // UUID 格式正則
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -330,6 +330,8 @@ function ImsSyncSettings() {
   const [value, setValue] = useState(localStorage.getItem(LS_IMS_ID_KEY) || '');
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState('');
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState(null); // { ok, msg }
 
   const save = () => {
     const trimmed = value.trim();
@@ -344,7 +346,24 @@ function ImsSyncSettings() {
     }
     setSaved(true);
     setError('');
+    setTestResult(null);
     setTimeout(() => setSaved(false), 2000);
+  };
+
+  const test = async () => {
+    // 先暫存目前輸入框的值（可能還沒按儲存）
+    const trimmed = value.trim();
+    if (trimmed) localStorage.setItem(LS_IMS_ID_KEY, trimmed);
+    setTesting(true);
+    setTestResult(null);
+    try {
+      const result = await testImsConnection();
+      setTestResult(result);
+    } catch (e) {
+      setTestResult({ ok: false, msg: e?.message || String(e) });
+    } finally {
+      setTesting(false);
+    }
   };
 
   const currentStored = localStorage.getItem(LS_IMS_ID_KEY) || '';
@@ -364,7 +383,7 @@ function ImsSyncSettings() {
         <input
           type="text"
           value={value}
-          onChange={e => { setValue(e.target.value); setError(''); }}
+          onChange={e => { setValue(e.target.value); setError(''); setTestResult(null); }}
           placeholder="例：1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgVE2upms"
           style={{
             width: '100%', padding: '8px 12px', background: '#0d1117',
@@ -381,9 +400,15 @@ function ImsSyncSettings() {
           style={{ padding: '8px 18px', background: 'linear-gradient(135deg,#1a7f37,#2ea043)', border: 'none', borderRadius: '8px', color: '#fff', fontSize: '13px', cursor: 'pointer' }}>
           💾 儲存
         </button>
+        <button
+          onClick={test}
+          disabled={testing || !value.trim()}
+          style={{ padding: '8px 18px', background: 'rgba(88,166,255,0.12)', border: '1px solid rgba(88,166,255,0.3)', borderRadius: '8px', color: '#58a6ff', fontSize: '13px', cursor: testing ? 'default' : 'pointer', opacity: (!value.trim() || testing) ? 0.5 : 1 }}>
+          {testing ? '連線中...' : '🔌 測試連線'}
+        </button>
         {currentStored && (
           <button
-            onClick={() => { localStorage.removeItem(LS_IMS_ID_KEY); setValue(''); }}
+            onClick={() => { localStorage.removeItem(LS_IMS_ID_KEY); setValue(''); setTestResult(null); }}
             style={{ padding: '8px 14px', background: 'rgba(248,81,73,0.1)', border: '1px solid rgba(248,81,73,0.3)', borderRadius: '8px', color: '#f85149', fontSize: '13px', cursor: 'pointer' }}>
             清除
           </button>
@@ -391,7 +416,18 @@ function ImsSyncSettings() {
         {saved && <span style={{ fontSize: '12px', color: '#3fb950' }}>✓ 已儲存</span>}
       </div>
 
-      {currentStored && (
+      {testResult && (
+        <div style={{
+          marginTop: '10px', padding: '10px 14px', borderRadius: '8px',
+          background: testResult.ok ? 'rgba(35,134,54,0.1)' : 'rgba(248,81,73,0.1)',
+          border: `1px solid ${testResult.ok ? 'rgba(35,134,54,0.3)' : 'rgba(248,81,73,0.3)'}`,
+          color: testResult.ok ? '#3fb950' : '#f85149', fontSize: '12px',
+        }}>
+          {testResult.msg}
+        </div>
+      )}
+
+      {currentStored && !testResult && (
         <div style={{ marginTop: '10px', padding: '8px 12px', background: 'rgba(35,134,54,0.08)', border: '1px solid rgba(35,134,54,0.2)', borderRadius: '6px', fontSize: '11px' }}>
           <span style={{ color: '#6e7681' }}>已連結 IMS：</span>
           <code style={{ color: '#3fb950' }}>{currentStored.slice(0, 20)}…</code>

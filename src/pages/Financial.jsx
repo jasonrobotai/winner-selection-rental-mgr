@@ -167,6 +167,13 @@ function PaymentTab({ sheetKey, title }) {
     });
   };
 
+  // 同步結果提示
+  const [syncMsg, setSyncMsg] = useState(null); // { ok, text }
+  function showSyncMsg(ok, text) {
+    setSyncMsg({ ok, text });
+    setTimeout(() => setSyncMsg(null), 5000);
+  }
+
   // 批次標記已繳
   const bulkMarkPaid = async () => {
     const targets = filtered.filter(r => selectedIds.has(r.id) && r.status !== '已繳');
@@ -182,7 +189,12 @@ function PaymentTab({ sheetKey, title }) {
         // 同步至盈佳投資系統（僅房客租金）
         if (sheetKey === 'RENT_RECORDS' && getImsSpreadsheetId()) {
           const fullRecord = { ...r, ...update, managementFee: r.managementFee };
-          syncRentToIncome(fullRecord).catch(e => console.warn('[IMS Sync]', e));
+          try {
+            const res = await syncRentToIncome(fullRecord);
+            showSyncMsg(res.ok, res.msg);
+          } catch (e) {
+            showSyncMsg(false, `同步失敗：${e?.result?.error?.message || e?.message || e}`);
+          }
         }
       }
       setSelectedIds(new Set());
@@ -199,8 +211,20 @@ function PaymentTab({ sheetKey, title }) {
   const save = async () => {
     setSaving(true);
     try {
-      if (modal === 'add') await addRecord(sheetName, form);
-      else await editRecord(sheetName, form.id, form);
+      if (modal === 'add') {
+        await addRecord(sheetName, form);
+      } else {
+        await editRecord(sheetName, form.id, form);
+        // 編輯後若狀態為已繳，嘗試同步至盈佳（ALREADY_SYNCED 時靜默成功）
+        if (sheetKey === 'RENT_RECORDS' && form.status === '已繳' && getImsSpreadsheetId()) {
+          try {
+            const res = await syncRentToIncome(form);
+            showSyncMsg(res.ok, res.msg);
+          } catch (e) {
+            showSyncMsg(false, `同步失敗：${e?.result?.error?.message || e?.message || e}`);
+          }
+        }
+      }
       setModal(null);
     } finally { setSaving(false); }
   };
@@ -261,7 +285,12 @@ function PaymentTab({ sheetKey, title }) {
       // 同步至盈佳投資系統（僅房客租金）
       if (sheetKey === 'RENT_RECORDS' && getImsSpreadsheetId()) {
         const fullRecord = { ...row, status: '已繳', paidDate: today, paidAmount: amt };
-        syncRentToIncome(fullRecord).catch(e => console.warn('[IMS Sync]', e));
+        try {
+          const res = await syncRentToIncome(fullRecord);
+          showSyncMsg(res.ok, res.msg);
+        } catch (e) {
+          showSyncMsg(false, `同步失敗：${e?.result?.error?.message || e?.message || e}`);
+        }
       }
     }
   };
@@ -275,6 +304,19 @@ function PaymentTab({ sheetKey, title }) {
 
   return (
     <div>
+      {/* IMS 同步結果提示 */}
+      {syncMsg && (
+        <div style={{
+          marginBottom: '12px', padding: '10px 16px', borderRadius: '8px', fontSize: '13px',
+          background: syncMsg.ok ? 'rgba(35,134,54,0.12)' : 'rgba(248,81,73,0.12)',
+          border: `1px solid ${syncMsg.ok ? 'rgba(35,134,54,0.35)' : 'rgba(248,81,73,0.35)'}`,
+          color: syncMsg.ok ? '#3fb950' : '#f85149',
+          display: 'flex', alignItems: 'center', gap: '8px',
+        }}>
+          <span>{syncMsg.ok ? '✓ 盈佳系統同步成功' : '⚠ 盈佳系統同步'}</span>
+          <span style={{ color: syncMsg.ok ? '#8b949e' : '#f85149' }}>{syncMsg.text}</span>
+        </div>
+      )}
       {/* 工具列 */}
       <div className="flex flex-wrap gap-2 mb-5">
         <input placeholder="搜尋..." value={fSearch} onChange={e => setFSearch(e.target.value)} className="filter-input w-40" />
@@ -748,6 +790,13 @@ function LandlordPaymentTab() {
     });
   };
 
+  // 同步結果提示
+  const [syncMsg, setSyncMsg] = useState(null);
+  function showSyncMsg(ok, text) {
+    setSyncMsg({ ok, text });
+    setTimeout(() => setSyncMsg(null), 5000);
+  }
+
   // 批次標記已繳
   const bulkMarkPaid = async () => {
     const targets = filtered.filter(r => selectedIds.has(r.id) && r.status !== '已繳');
@@ -761,7 +810,12 @@ function LandlordPaymentTab() {
         // 同步至盈佳投資系統
         if (getImsSpreadsheetId()) {
           const fullRecord = { ...r, status: '已繳', paidDate: today, paidAmount: amt };
-          syncLandlordRentToExpense(fullRecord).catch(e => console.warn('[IMS Sync]', e));
+          try {
+            const res = await syncLandlordRentToExpense(fullRecord);
+            showSyncMsg(res.ok, res.msg);
+          } catch (e) {
+            showSyncMsg(false, `同步失敗：${e?.result?.error?.message || e?.message || e}`);
+          }
         }
       }
       setSelectedIds(new Set());
@@ -778,8 +832,20 @@ function LandlordPaymentTab() {
   const save = async () => {
     setSaving(true);
     try {
-      if (modal === 'add') await addRecord(sheetName, form);
-      else await editRecord(sheetName, form.id, form);
+      if (modal === 'add') {
+        await addRecord(sheetName, form);
+      } else {
+        await editRecord(sheetName, form.id, form);
+        // 編輯後若狀態為已繳，嘗試同步至盈佳（ALREADY_SYNCED 時靜默成功）
+        if (form.status === '已繳' && getImsSpreadsheetId()) {
+          try {
+            const res = await syncLandlordRentToExpense(form);
+            showSyncMsg(res.ok, res.msg);
+          } catch (e) {
+            showSyncMsg(false, `同步失敗：${e?.result?.error?.message || e?.message || e}`);
+          }
+        }
+      }
       setModal(null);
     } finally { setSaving(false); }
   };
@@ -825,7 +891,12 @@ function LandlordPaymentTab() {
       // 同步至盈佳投資系統
       if (getImsSpreadsheetId()) {
         const fullRecord = { ...row, status: '已繳', paidDate: today, paidAmount: amt };
-        syncLandlordRentToExpense(fullRecord).catch(e => console.warn('[IMS Sync]', e));
+        try {
+          const res = await syncLandlordRentToExpense(fullRecord);
+          showSyncMsg(res.ok, res.msg);
+        } catch (e) {
+          showSyncMsg(false, `同步失敗：${e?.result?.error?.message || e?.message || e}`);
+        }
       }
     }
   };
@@ -834,6 +905,19 @@ function LandlordPaymentTab() {
 
   return (
     <div>
+      {/* IMS 同步結果提示 */}
+      {syncMsg && (
+        <div style={{
+          marginBottom: '12px', padding: '10px 16px', borderRadius: '8px', fontSize: '13px',
+          background: syncMsg.ok ? 'rgba(35,134,54,0.12)' : 'rgba(248,81,73,0.12)',
+          border: `1px solid ${syncMsg.ok ? 'rgba(35,134,54,0.35)' : 'rgba(248,81,73,0.35)'}`,
+          color: syncMsg.ok ? '#3fb950' : '#f85149',
+          display: 'flex', alignItems: 'center', gap: '8px',
+        }}>
+          <span>{syncMsg.ok ? '✓ 盈佳系統同步成功' : '⚠ 盈佳系統同步'}</span>
+          <span style={{ color: syncMsg.ok ? '#8b949e' : '#f85149' }}>{syncMsg.text}</span>
+        </div>
+      )}
       {/* 說明提示 */}
       <div className="mb-4 rounded-lg px-4 py-2 text-xs" style={{ background: 'rgba(248,81,73,0.06)', border: '1px solid rgba(248,81,73,0.15)', color: '#6e7681' }}>
         🏢 記錄<strong style={{color:'#8b949e'}}>每月繳給大房東</strong>的租金，對應「合約管理 → 房東合約管理」中的主租合約。
